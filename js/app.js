@@ -17,7 +17,7 @@ const link = (url, text, cls = '') => url ? `<a href="${esc(url)}" target="_blan
 const norm = s => String(s).toLowerCase().replace(/[’‘`]/g, "'").replace(/[.,!?;:"()]/g, ' ').replace(/\s+/g, ' ').trim();
 
 // ───────────── Estado ─────────────
-const blank = () => ({ v: 1, created: today(), days: {}, mastery: {}, sessions: [], vocab: [], errors: [], assess: [], recordings: [], drafts: {}, broken: {}, settings: { mode: 'normal' }, timer: null, gen: {} });
+const blank = () => ({ v: 1, created: today(), days: {}, mastery: {}, sessions: [], vocab: [], errors: [], assess: [], recordings: [], drafts: {}, broken: {}, settings: { mode: 'normal' }, timer: null, gen: {}, adapt: { listen: 0, listenHist: [], conn: {}, fluency: [] } });
 let S;
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { S = blank(); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar: ' + e.message); } };
@@ -114,7 +114,13 @@ function overallLevel() {
 
 function getDay(d) {
   if (d <= 60) return EM.plan60[d - 1];
-  const k = d - 60;
+  if (d <= 90) {
+    const b = EM.routeBase(d), L = EM.listenFor(d, EM.defaultListenLevel(d));
+    return { day: d, title: b.title, level: b.level, isReview: b.kind === 'review' || b.kind === 'cumul', isEval: b.kind === 'eval', grammar: b.grammar, pron: b.pron,
+      listening: { src: `${L.ch}: ${L.t}`, url: L.url, how: `Escucha ${L.seg.label}. 1.ª vez sin subtítulos (escribe 3 ideas); 2.ª con subtítulos en inglés (anota conectores y 5 expresiones).` },
+      speaking: b.speaking, vocab: { theme: b.title, items: b.vocab }, rw: b.reading ? { type: 'R', task: `${b.reading.book}: ${b.reading.chapter}, ${b.reading.paras}.`, url: b.reading.url } : { type: 'W', task: 'Incluida en la evaluación.' }, quiz: b.quiz };
+  }
+  const k = d - 90;
   if (k % 30 === 0) return { day: d, title: `EVALUACIÓN MENSUAL (día ${d})`, level: '', isEval: true, generated: true, grammar: {}, speaking: { topic: 'Evaluación', questions: ['Ve a Evaluaciones → Evaluación mensual.'] }, vocab: { items: [] }, rw: { type: 'W', task: 'Incluida en la evaluación.' }, quiz: [] };
   const lessonIdx = k - Math.floor(k / 7) - Math.floor(k / 30);
   if (k % 7 === 0) return { day: d, title: `REPASO SEMANAL (día ${d})`, level: '', isReview: true, generated: true, grammar: { topic: 'Repaso de las 6 lecciones anteriores' }, pron: pronCycle(k), listening: listenCycle(k, 'B2'), speaking: { topic: 'Grabación semanal de 3 minutos', questions: ['Habla 3 minutos sobre lo que aprendiste esta semana. Compara con la grabación de la semana pasada.'] }, vocab: { theme: 'Repaso', items: [] }, rw: { type: 'W', task: 'Escribe 200 palabras sobre un tema de la semana y corrígelo con Write & Improve.' }, quiz: [] };
@@ -186,7 +192,7 @@ function addCard(front, meaning, extra = {}) {
 
 // ───────────── Navegación ─────────────
 const NAV = [
-  ['dashboard', 'Dashboard'], ['level', 'Mi nivel'], ['curriculum', 'Currículo A0–C2'], ['lesson', 'Clase del día'], ['calendar', 'Calendario'],
+  ['dashboard', 'Inicio'], ['today', 'Ruta de hoy ▶'], ['calendar', 'Plan de 90 días'], ['level', 'Mi nivel'], ['curriculum', 'Currículo A0–C2'], ['lesson', 'Clase (vista completa)'],
   ['sep', 'Bibliotecas'], ['mentors', 'Mentores'], ['youtube', 'Biblioteca YouTube'], ['music', 'Music Immersion'], ['podcasts', 'Podcasts y libros'], ['screen', 'Películas y series'], ['immersion', 'Inmersión total'],
   ['sep', 'Entrenamiento'], ['listening', 'Listening'], ['speaking', 'Speaking'], ['pronunciation', 'Pronunciation'], ['vocabulary', 'Vocabulary'], ['reading', 'Reading'], ['writing', 'Writing'], ['professional', 'Inglés profesional'],
   ['sep', 'Medición'], ['assess', 'Evaluaciones'], ['stats', 'Estadísticas'], ['errors', 'Registro de errores'], ['progress', 'Mi progreso'],
@@ -222,14 +228,14 @@ V.dashboard = () => {
   const todayDone = Object.values(S.days).some(x => x.finishedDate === today());
   const pend = [];
   if (noDiag) pend.push(['Haz el diagnóstico inicial (≈ 60–75 min)', '#/assess/diag']);
-  if (!todayDone) pend.push([`Clase del día ${d}: ${day.title}`, `#/lesson/${d}`]);
+  if (!todayDone) pend.push([`Ruta del día ${d}: ${day.title}`, `#/today/${d}`]);
   if (due) pend.push([`${due} tarjetas de vocabulario para repasar`, '#/vocabulary']);
   if (day.isEval) pend.push(['Hoy toca evaluación', '#/assess']);
   const nextEval = [30, 60].find(x => x >= d) || (Math.ceil((d - 60) / 30) * 30 + 60);
   return `
   <h1>Buenos días 👋</h1><p class="sub">${new Date().toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' })} · Nivel global estimado: <b>${ov || 'sin diagnóstico'}</b> · Meta: C2</p>
   ${noDiag ? `<div class="note"><b>Primero el diagnóstico.</b> El plan no asume que eres B1: mide tus 9 competencias por separado. Puedes empezar la clase del día 1 igual (todo el plan empieza desde las bases), pero el diagnóstico dirá qué reforzar más.</div>` : ''}
-  <button class="start" onclick="location.hash='#/lesson/${d}'">▶ START TODAY'S LESSON<small>Día ${d} · ${esc(day.title)} ${day.level ? '· ' + day.level : ''} ${todayDone ? '· (ya completaste una clase hoy: esta es la siguiente)' : ''}</small></button>
+  ${routeHome(d, day, todayDone)}
   <div class="grid g4" style="margin-top:16px">
     <div class="card"><div class="stat">${streak()} 🔥<small>días seguidos de estudio activo</small></div></div>
     <div class="card"><div class="stat">${hfmt(minsBy('active', weekAgo))}<small>estudio activo (7 días)</small></div></div>
@@ -248,6 +254,15 @@ V.dashboard = () => {
   </div>`;
 };
 V.dashboard_after = () => wireTimeForm('dash');
+function routeHome(d, day, todayDone) {
+  if (!inRoute(d)) return `<button class="start" onclick="location.hash='#/lesson/${d}'">▶ START TODAY'S LESSON<small>Día ${d} · ${esc(day.title)}</small></button>`;
+  const P = routeProgress(d), started = P.done.length > 0, fin = Object.keys(S.days).filter(k => +k <= 90 && isFinished(+k)).length;
+  return `<div class="card home-route"><div class="row" style="justify-content:space-between"><div><p class="kicker">DÍA ${d} DE 90</p><h2 style="margin:2px 0">${esc(day.title)}</h2></div><div class="stat" style="text-align:right">${Math.round(fin / 90 * 100)} %<small>del programa (${fin}/90 días)</small></div></div>
+    <div class="bar big"><span style="width:${fin / 90 * 100}%"></span></div>
+    <div class="grid g2" style="margin-top:10px"><div><b class="small">Pendiente hoy (~${P.left} min)</b><ul class="clean small">${P.pend.map(k => `<li>${STEP[k].icon} ${STEP[k].name} · ${ROUTE_MIN[k]} min</li>`).join('') || '<li>Nada: ¡día listo!</li>'}</ul></div>
+    <div><b class="small">Completado</b><ul class="clean small">${P.done.map(k => `<li>✔ ${STEP[k].name}</li>`).join('') || '<li class="muted">Todavía nada</li>'}</ul></div></div>
+    <button class="start" onclick="location.hash='#/today/${d}'">${started ? '▶ CONTINUAR' : "▶ START TODAY'S LESSON"}<small>${started ? `Retoma donde lo dejaste: ${P.pend.length} actividades pendientes` : `Día ${d} · ${P.all.length} actividades guiadas · ~${P.left} min`}${todayDone ? ' · ya terminaste un día hoy' : ''}</small></button></div>`;
+}
 function skillBars(lv) {
   return EM.skills.map(s => { const l = lv[s.id]; return `<div class="skillrow"><span>${s.name}</span><div class="bar"><span style="width:${l ? Math.max(4, lvN(l) / 6 * 100) : 0}%"></span></div><b>${l || '—'}</b></div>`; }).join('');
 }
@@ -301,7 +316,7 @@ V.lesson = arg => {
   <div class="card row" style="justify-content:space-between">
     <div class="tabs" style="margin:0">${Object.entries(EM.modes).map(([k, m]) => `<button class="${k === mode ? 'on' : ''}" data-mode="${k}">${m.name} · ${m.mins}</button>`).join('')}</div>
     <div class="row"><span class="timer" id="clock">${fmtClock(timerSecs(t))}</span><button class="btn sm" id="tgo">${t && t.run ? '⏸ Pausa' : '▶ Cronómetro'}</button></div></div>
-  ${day.isEval ? `<div class="note"><b>Hoy es día de evaluación.</b> <a href="#/assess/${d === 60 ? 'm60' : 'm30'}">Abrir la evaluación</a>. Al terminarla, vuelve y marca el día como terminado.</div>` : ''}
+  ${day.isEval ? `<div class="note"><b>Hoy es día de evaluación.</b> <a href="#/assess/${d === 30 ? 'm30' : d === 60 ? 'm60' : 'monthly'}">Abrir la evaluación</a>. Al terminarla, vuelve y marca el día como terminado.</div>` : ''}
   ${blocks.map(b => block(b, day, d, st, times[b])).join('')}
   <div class="card"><h3>🎵 Extra opcional de inmersión</h3>${songMini(songOfDay(d))}</div>
   <div class="card"><h3>Terminar el día</h3><p class="small muted">Se registrará como estudio activo. Corrige los minutos si hace falta.</p>
@@ -356,10 +371,11 @@ function checkQuiz(items, p) {
 }
 function recallItems(d) {
   const out = [];
-  [1, 3, 7, 14, 30].forEach(off => { const src = d - off; if (src < 1 || src > 60) return; const q = EM.plan60[src - 1].quiz; if (q.length) out.push({ ...q[(d + off) % q.length], from: src }); });
+  [1, 3, 7, 14, 30].forEach(off => { const src = d - off; if (src < 1 || src > 90) return; const q = quizOf(src); if (q.length) out.push({ ...q[(d + off) % q.length], from: src }); });
   return out;
 }
-function weekItems(d) { const out = []; for (let x = Math.max(1, d - 6); x < d && x <= 60; x++) EM.plan60[x - 1].quiz.forEach(q => out.push({ ...q, from: x })); return out; }
+function quizOf(x) { return x <= 60 ? EM.plan60[x - 1].quiz : (EM.routeBase(x) || {}).quiz || []; }
+function weekItems(d) { const out = []; for (let x = Math.max(1, d - 6); x < d && x <= 90; x++) quizOf(x).forEach(q => out.push({ ...q, from: x })); return out; }
 function timerSecs(t) { if (!t) return 0; return Math.round((t.acc || 0) + (t.run ? (Date.now() - t.run) / 1000 : 0)); }
 const fmtClock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 let clockIv;
@@ -406,23 +422,315 @@ V.lesson_after = arg => {
   };
 };
 
+// ───────────── RUTA GUIADA: "DÍA X — TU RUTA DE APRENDIZAJE" ─────────────
+// La plataforma decide la ruta; tú solo la ejecutas, paso a paso.
+const STEP = {
+  activation: { name: 'Activación', icon: '⚡', skill: 'Memoria y vocabulario', why: 'Recordar lo de días anteriores ANTES de aprender algo nuevo es lo que fija la memoria (active recall).' },
+  listening: { name: 'Listening', icon: '🎧', skill: 'Comprensión oral', why: 'Entender inglés hablado es uno de tus puntos débiles: entrenas el oído con audio real, a la velocidad de tu nivel.' },
+  reading: { name: 'Reading', icon: '📖', skill: 'Lectura y estructura de frases', why: 'Leer textos reales te muestra cómo se construyen y conectan las frases en inglés.' },
+  grammar: { name: 'Gramática y conectores', icon: '🧩', skill: 'Gramática, conectores y estructura', why: 'Conectar ideas y construir frases bien estructuradas es tu prioridad n.º 1.' },
+  review: { name: 'Repaso estratégico', icon: '🔁', skill: 'Consolidación', why: 'Volver a lo que más fallaste, días después, es lo que convierte "completado" en "dominado".' },
+  speaking: { name: 'Speaking', icon: '🗣️', skill: 'Fluidez y pronunciación', why: 'Convertir lo aprendido en habla fluida: conectores en voz alta y shadowing de pronunciación.' },
+  writing: { name: 'Writing', icon: '✍️', skill: 'Escritura y estructura', why: 'Escribir despacio lo que después dirás rápido. Es corto porque escribir no es tu problema principal.' },
+  evaluation: { name: 'Evaluación', icon: '🎯', skill: 'Las 9 competencias', why: 'Medir con evidencia, no con sensaciones. Se compara con tu diagnóstico inicial.' },
+};
+const ROUTE_MIN = { activation: 10, listening: 15, reading: 10, grammar: 15, review: 15, speaking: 15, writing: 10, evaluation: 60 };
+const MODE_KEEP = { normal: null, busy: ['activation', 'grammar', 'review', 'speaking', 'evaluation'], emergency: ['activation', 'grammar', 'review'] };
+const MODE_MIN = { busy: { activation: 5, grammar: 12, review: 12, speaking: 13 }, emergency: { activation: 7, grammar: 8, review: 8 } };
+const evalKind = d => d === 30 ? 'm30' : d === 60 ? 'm60' : 'monthly';
+const inRoute = d => d >= 1 && d <= 90;
+
+function routeSteps(d) {
+  const b = EM.routeBase(d);
+  if (b.kind === 'eval') return ['activation', 'evaluation'];
+  const k = ['activation', 'listening', 'reading', b.kind === 'lesson' ? 'grammar' : 'review', 'speaking'];
+  if (b.kind === 'lesson') k.push('writing');
+  return k.filter(x => x !== 'reading' || b.reading);
+}
+const modeSteps = (d, mode) => { const keep = MODE_KEEP[mode]; const all = routeSteps(d); return keep ? all.filter(k => keep.includes(k)) : all; };
+const stepMins = (k, mode) => (MODE_MIN[mode] && MODE_MIN[mode][k]) || ROUTE_MIN[k];
+const dayState = d => S.days[d] || { acts: {} };
+const stepDone = (st, k) => !!(st.steps && st.steps[k] && st.steps[k].done);
+const routeProgress = d => { const st = dayState(d), all = routeSteps(d); const done = all.filter(k => stepDone(st, k)); return { all, done, pend: all.filter(k => !stepDone(st, k)), left: all.filter(k => !stepDone(st, k)).reduce((a, k) => a + ROUTE_MIN[k], 0) }; };
+
+// ── Adaptación inteligente
+const adapt = () => (S.adapt ||= { listen: 0, listenHist: [], conn: {}, fluency: [] });
+const listenLevel = d => Math.max(0, Math.min(2, EM.defaultListenLevel(d) + adapt().listen));
+function weakUnit(d) { const c = adapt().conn, today = EM.connUnitFor(d); let best = null; Object.entries(c).forEach(([u, n]) => { u = +u; if (u !== today && n >= 2 && (best === null || n > c[best])) best = u; }); return best; }
+const fluencyAvg = () => { const f = adapt().fluency.slice(-3); return f.length ? f.reduce((a, b) => a + b, 0) / f.length : null; };
+
+// ── Ejercicios de conectores (autocorregidos)
+function seededShuffle(arr, seed) { const a = [...arr]; let s = seed; for (let i = a.length - 1; i > 0; i--) { s = (s * 9301 + 49297) % 233280; const j = Math.floor(s / 233280 * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a.join(' ') === arr.join(' ') ? [...a.slice(1), a[0]] : a; }
+const connKeys = u => u.c.split(' · ').map(k => norm(k.split('…')[0]));
+function connEx(ui, tag, d, full = true) {
+  const u = EM.connectors[ui]; const out = u.mc.map(([q, opts, ans]) => ({ type: 'mc', q, opts, ans, unit: ui, tag }));
+  if (full) {
+    out.push({ type: 'order', q: 'Ordena la frase', words: seededShuffle(u.order.split(' '), d * 7 + ui), ans: u.order, unit: ui, tag });
+    out.push({ type: 'combine', q: `${u.combine[0]} + ${u.combine[1]}`, a: u.combine[0], b: u.combine[1], model: u.combine[2], c: u.c, keys: connKeys(u), unit: ui, tag });
+  }
+  return out;
+}
+function exHTML(list, p) {
+  return list.map((e, i) => {
+    const id = `${p}-${i}`, tag = e.tag ? `<span class="pill gray">${esc(e.tag)}</span> ` : '', fb = `<div class="small" id="${id}-f"></div>`;
+    if (e.type === 'mc') return `<div class="q">${tag}<b>${i + 1}.</b> ${esc(e.q)}<div class="opts">${e.opts.map((o, j) => `<label><input type="radio" name="${id}" value="${j}">${esc(o)}</label>`).join('')}</div>${fb}</div>`;
+    if (e.type === 'order') return `<div class="q">${tag}<b>${i + 1}.</b> Ordena las palabras y escribe la frase completa:<div class="chips">${e.words.map(w => `<span class="chip">${esc(w)}</span>`).join('')}</div><input type="text" id="${id}" autocomplete="off" placeholder="Escribe aquí la frase ordenada">${fb}</div>`;
+    if (e.type === 'combine') return `<div class="q">${tag}<b>${i + 1}.</b> Une las dos ideas en UNA frase usando un conector de hoy (${esc(e.c)}):<div style="margin:6px 0"><i>${esc(e.a)}</i> + <i>${esc(e.b)}</i></div><input type="text" id="${id}" autocomplete="off" placeholder="Tu frase">${fb}</div>`;
+    return `<div class="q">${tag}<b>${i + 1}.</b> ${esc(e.q)} ${e.from ? `<span class="pill gray">día ${e.from}</span>` : ''}<input type="text" id="${id}" autocomplete="off" style="max-width:340px;margin-top:5px">${fb}</div>`;
+  }).join('');
+}
+function exCheck(list, p) {
+  let ok = 0; const errs = [];
+  list.forEach((e, i) => {
+    const id = `${p}-${i}`; let good, your, right;
+    if (e.type === 'mc') { const v = $(`input[name="${id}"]:checked`); your = v ? e.opts[+v.value] : ''; right = e.opts[e.ans]; good = !!v && +v.value === e.ans; markMcq(id, e.ans); }
+    else if (e.type === 'order') { your = $('#' + id).value; right = e.ans; good = norm(your) === norm(right); }
+    else if (e.type === 'combine') { your = $('#' + id).value; right = e.model; const n = ' ' + norm(your) + ' '; good = norm(your).split(' ').length >= 6 && e.keys.some(k => n.includes(' ' + k + ' ')); }
+    else { your = $('#' + id).value; right = e.a.join(' / '); good = e.a.map(norm).includes(norm(your)); }
+    if (good) ok++; else errs.push({ q: e.q, your, right, unit: e.unit, from: e.from });
+    const f = $(`#${id}-f`); if (f) f.innerHTML = good ? '<span class="fb-ok">✔ Correcto</span>' + (e.type === 'combine' ? ` <span class="muted">· Otra forma: ${esc(e.model)}</span>` : '') : `<span class="fb-bad">✘ ${e.type === 'combine' ? 'Usa uno de los conectores de hoy y una frase completa. Modelo: ' : 'Correcto: '}${esc(right)}</span>`;
+  });
+  return { score: list.length ? Math.round(ok / list.length * 100) : 100, errs, ok, n: list.length };
+}
+function logConnErrors(errs) {
+  const c = adapt().conn;
+  errs.forEach(e => {
+    if (e.unit == null) return; c[e.unit] = (c[e.unit] || 0) + 1;
+    if (!e.your || !e.your.trim()) return;
+    const ex = S.errors.find(x => norm(x.wrong) === norm(e.your) && norm(x.right) === norm(e.right));
+    if (ex) ex.times++; else S.errors.push({ id: uid(), date: today(), wrong: e.your, right: e.right, why: 'Conectores: ' + EM.connectors[e.unit].t + ' (' + EM.connectors[e.unit].c + ')', cat: 'grammar', times: 1 });
+  });
+}
+
+// ── Contenido de cada paso
+function resCard(o) {
+  const r = (k, v) => v ? `<div><b>${k}:</b> ${v}</div>` : '';
+  return `<div class="res">${o.title ? `<div class="res-t">${o.title}</div>` : ''}${r('Cuándo', o.when)}${r('Qué hacer', o.what)}${r('Por qué', o.why)}${r('Cuánto tiempo', o.time)}${r('Competencia', o.skill)}${o.links ? `<div class="res-l">${o.links}</div>` : ''}</div>`;
+}
+const exGroups = {}; // ejercicios renderizados por paso, para corregirlos
+function stepBody(k, d, b, st, pos) {
+  const when = `Hoy, paso ${pos}`, R = (st.steps && st.steps[k]) || {};
+  const prev = d > 1 && inRoute(d - 1) ? EM.routeBase(d - 1) : null, cu = EM.connectors[b.conn];
+  if (k === 'activation') {
+    const items = recallItems(d).map(it => ({ type: 'fill', ...it }));
+    exGroups.activation = items;
+    return `${prev ? `<div class="info"><b>Ayer aprendiste:</b> ${esc(prev.title)} · conectores <b>${esc(EM.connectors[prev.conn].c)}</b>.<br>Antes de seguir, <b>di en voz alta 3 frases</b> con esos conectores sobre tu vida o tu trabajo.</div>` : `<div class="info"><b>Primer día.</b> Hoy no hay nada que recordar todavía: empieza escribiendo 3 frases sobre ti (who you are, what you do, why you want English).</div>`}
+      ${items.length ? `<h3>Recuerdo activo (sin mirar apuntes)</h3><p class="small muted">Preguntas de días anteriores (1, 3, 7, 14 y 30 días atrás).</p>${exHTML(items, 'act')}<button class="btn primary" data-check="activation">Comprobar</button> <span id="res-activation">${R.score != null ? `Último resultado: <b>${R.score} %</b>` : ''}</span>` : ''}
+      ${resCard({ title: '🗂 Tus tarjetas de vocabulario', when, what: `Repasa tus <b>${dueCards().length}</b> tarjetas pendientes (repetición espaciada). Si hoy no tienes ninguna, sigue.`, time: '3–5 min', skill: 'Vocabulario', links: `<a href="#/vocabulary" class="btn sm">Abrir el repaso de tarjetas</a> <span class="small muted">(luego vuelve con "Ruta de hoy": no se pierde nada)</span>` })}`;
+  }
+  if (k === 'listening') {
+    const lv = R.lvl ?? listenLevel(d), L = EM.listenFor(d, lv);
+    const dict = [cu.order, ...(prev ? [EM.connectors[prev.conn].order] : [])];
+    exGroups.listening = dict;
+    return `${resCard({ title: `▶ ${esc(L.t)}`, when, what: `Escucha <b>${esc(L.seg.label)}</b>. <b>1.ª vez sin subtítulos</b>: escribe abajo las ideas principales. <b>2.ª vez con subtítulos en inglés</b>: anota los conectores que oigas (and, but, so, because, however…) y 5 expresiones nuevas.`, why: 'Audio real de un canal verificado. El nivel se ajusta a tus resultados: si entiendes poco, baja; si entiendes casi todo, sube.', time: `${L.seg.to === L.len ? L.len : L.seg.to} de audio + pausas · 15 min`, skill: 'Comprensión oral', links: `${link(L.url, 'Abrir el video en YouTube')} <span class="pill">${EM.LV_NAMES[L.level]}</span> <span class="small muted">Canal: ${esc(L.ch)}</span>` })}
+      <label class="f">Ideas principales (1.ª escucha)</label><textarea id="lsIdeas" placeholder="1) …  2) …  3) …">${esc(R.ideas || '')}</textarea>
+      <label class="f">Conectores y expresiones que oíste (2.ª escucha)</label><input type="text" id="lsConn" value="${esc(R.conn || '')}" placeholder="however, so, I mean, …">
+      <h3 style="margin-top:14px">Mini-dictado de conectores</h3><p class="small muted">Pulsa 🔊, escucha y escribe exactamente lo que oyes. Entrena tu oído con las frases de hoy.</p>
+      ${dict.map((s, i) => `<div class="q"><button class="btn sm" data-say="${esc(s)}" data-rate="0.9">🔊 Frase ${i + 1}</button> <button class="btn sm" data-say="${esc(s)}" data-rate="0.7">🐢 Lento</button><input type="text" id="dc-${i}" autocomplete="off" placeholder="Escribe lo que oyes" style="margin-top:6px"><div class="small" id="dc-${i}-f"></div></div>`).join('')}
+      <button class="btn sm" data-check="dict">Comprobar dictado</button>
+      <h3 style="margin-top:14px">¿Cuánto entendiste en la 1.ª escucha (sin subtítulos)?</h3>${rateHTML('lsRate', [[30, 'Menos del 40 %'], [50, '40–60 %'], [70, '60–80 %'], [90, 'Más del 80 %']], R.rate)}`;
+  }
+  if (k === 'reading') {
+    const r = b.reading;
+    const qs = [`Resume el fragmento en 3 frases usando <b>first</b>, <b>then</b> y <b>in the end</b>.`, `Copia 3 frases del texto que tengan un conector (and, but, so, when, although, as…) y subraya el conector.`, `Elige la frase más larga y divídela: sujeto · verbo · complementos · conector. ¿Por qué el autor la unió así?`, r.type === 'fable' ? `¿Cuál es la moraleja? Explícala en inglés con <b>because</b> y da un ejemplo de tu vida.` : `¿Qué crees que pasará después? Responde con <b>I think… because…</b>`];
+    return `${resCard({ title: `📘 ${esc(r.book)}`, when, what: `Lee <b>${esc(r.chapter)}</b>, ${esc(r.paras)} (≈ ${r.words} palabras). Empieza en «<i>${esc(r.first)}…</i>» y termina en «<i>…${esc(r.last)}</i>». 1.ª lectura: idea general, sin diccionario. 2.ª lectura: detalles y conectores.`, why: 'Texto literario real de dominio público. Las ediciones web no tienen número de página: por eso te doy el capítulo, los párrafos y la primera y última frase (búscalas con Ctrl+F o "Buscar en la página").', time: `${r.mins} min`, skill: 'Lectura · estructura de frases', links: `${link(r.url, 'Abrir el libro en Project Gutenberg (gratis)')} <span class="pill">${esc(r.level)}</span>` })}
+      <h3>Preguntas de comprensión</h3><ol class="clean">${qs.map(q => `<li>${q}</li>`).join('')}</ol>
+      <textarea id="rdAns" placeholder="Answer here in English…">${esc(R.ans || '')}</textarea>
+      <h3>¿Cuánto entendiste?</h3>${rateHTML('rdRate', [[30, 'Poco: muchas palabras nuevas'], [60, 'La idea general'], [85, 'Casi todo'], [100, 'Todo']], R.rate)}`;
+  }
+  if (k === 'grammar') {
+    const g = b.grammar || {}, wu = weakUnit(d);
+    const quiz = (b.quiz || []).map(q => ({ type: 'fill', ...q }));
+    const ex = [...quiz, ...connEx(b.conn, 'Conectores de hoy', d), ...(wu != null ? connEx(wu, 'Refuerzo: ' + EM.connectors[wu].t, d, false) : [])];
+    exGroups.grammar = ex;
+    const gapNote = !g.url ? `<div class="note"><b>Vacío identificado:</b> para este tema no encontré un video verificado de un profesor de la biblioteca. Usa la explicación y los ejercicios del British Council (enlace de abajo); si quieres video, busca el tema en el canal de <a href="https://www.youtube.com/@engvidAdam" target="_blank" rel="noopener">Adam (engVid)</a>.</div>` : '';
+    return `${resCard({ title: `📺 ${esc(g.topic || b.title)}`, when, what: `Mira la clase tomando notas (pausa en cada ejemplo). Escribe la regla en 2 líneas con tus palabras.${g.bc ? ' Después haz los ejercicios del British Council y anota tu %.' : ''}`, why: 'Profesor verificado de tu biblioteca, elegido para el tema exacto de hoy.', time: '8–10 min', skill: 'Gramática', links: `${link(g.url, 'Ver la clase')}${g.mentor ? ` <span class="small muted">${esc(g.mentor)}</span>` : ''} ${g.bc ? link(g.bc, 'Ejercicios del British Council') : ''}` })}${gapNote}
+      <div class="conn"><div class="res-t">🔗 Conectores de hoy · unidad ${b.conn + 1}/30: ${esc(cu.t)}</div><p><b>${esc(cu.c)}</b></p><p class="small">${esc(cu.es)}</p><button class="btn sm" data-say="${esc(cu.order)}">🔊 Escuchar ejemplo</button></div>
+      ${wu != null ? `<div class="note"><b>Refuerzo automático:</b> fallaste varias veces "${esc(EM.connectors[wu].t)}" (${esc(EM.connectors[wu].c)}). Hoy se añaden 3 preguntas extra hasta que las aciertes.</div>` : ''}
+      <h3>Ejercicios (se corrigen solos)</h3>${exHTML(ex, 'gr')}
+      <button class="btn primary" data-check="grammar">Comprobar todo</button> <span id="res-grammar">${R.score != null ? `Último resultado: <b>${R.score} %</b>` : ''}</span>
+      <p class="small muted">Criterio para avanzar: comprobar los ejercicios. Meta: 80 % o más. Lo que falles vuelve en los repasos y en el Registro de errores.</p>`;
+  }
+  if (k === 'review') {
+    const wi = weekItems(d).map(it => ({ type: 'fill', ...it }));
+    const units = [...new Set([d - 1, d - 3, d - 6].filter(x => x >= 1).map(x => EM.connUnitFor(x)))];
+    const wu = weakUnit(d); if (wu != null && !units.includes(wu)) units.unshift(wu);
+    const ex = [...wi.slice(0, 12), ...units.flatMap(u => connEx(u, 'Repaso: ' + EM.connectors[u].t, d, u === wu))];
+    exGroups.review = ex;
+    return `<div class="info"><b>Hoy no hay tema nuevo.</b> Repasamos lo que la plataforma detectó como más débil: preguntas de los últimos días y los conectores en los que más fallaste.</div>
+      ${exHTML(ex, 'rv')}<button class="btn primary" data-check="review">Comprobar todo</button> <span id="res-review">${R.score != null ? `Último resultado: <b>${R.score} %</b>` : ''}</span>
+      ${b.kind === 'cumul' ? `<div class="note">Repaso acumulativo: además, vuelve a hacer el ejercicio del British Council del tema donde sacaste menos nota este mes.</div>` : ''}`;
+  }
+  if (k === 'speaking') {
+    const s = b.speaking || {}, p = b.pron, fa = fluencyAvg();
+    const up = fa != null && fa >= 4, down = fa != null && fa <= 2;
+    const lvlUp = EM.connectors[Math.min(29, b.conn + 3)];
+    return `${resCard({ title: `🎙 ${esc(s.topic || 'Speaking')}`, when, what: `Responde en voz alta, ${up ? '<b>3 minutos</b>' : '2 minutos'} por pregunta, sin cambiar al español. Grábate y escúchate.`, why: 'Hablar es tu prioridad: aquí conviertes la gramática y los conectores de hoy en habla real.', time: '10 min', skill: 'Fluidez · conectores' })}
+      <ul class="clean">${(s.questions || []).map(q => `<li>${esc(q)}</li>`).join('')}</ul>
+      <div class="conn"><b>Reto de conectores:</b> ${esc(cu.speak)}<br><span class="small">Usa al menos 5 de estos: ${esc(cu.c)}${prev ? ' · ' + esc(EM.connectors[prev.conn].c) : ''}</span></div>
+      ${down ? `<div class="note"><b>Apoyo (tu fluidez reciente es baja):</b> empieza con estas frases: "Well, let me think…", "The thing is…", "First of all…", "That's why…". Está bien ir despacio: lo importante es no parar.</div>` : ''}
+      ${up ? `<div class="info"><b>Nivel subido (tu fluidez va bien):</b> habla 3 minutos, sin pausas de más de 3 segundos, y añade un conector más avanzado: <b>${esc(lvlUp.c)}</b>.</div>` : ''}
+      ${recorderHTML('route-' + d, s.topic || 'Speaking')}
+      ${p ? resCard({ title: `👄 Pronunciación: ${esc(p.topic)}`, when: 'Después de grabarte', what: 'Mira el video imitando la boca del profesor. Luego shadowing 3 min: repite 5 frases del video a la vez que el audio.', why: 'La pronunciación hace que te entiendan. No buscamos eliminar tu acento, sino que suenes claro.', time: '5 min', skill: 'Pronunciación', links: `${link(p.url, 'Ver la clase de pronunciación')} <span class="small muted">${esc(p.mentor)}</span>` }) : ''}
+      <h3>Autoevaluación (escúchate antes de responder)</h3><p class="small">¿Con qué fluidez hablaste?</p>${rateHTML('spRate', [[1, '1 · Me bloqueé mucho'], [2, '2 · Muchas pausas'], [3, '3 · Algunas pausas'], [4, '4 · Bastante fluido'], [5, '5 · Fluido']], R.rate)}
+      <div class="row" style="margin-top:8px"><label class="small">¿Cuántos conectores distintos usaste?</label><input type="number" id="spConn" min="0" max="30" style="width:80px" value="${R.conn ?? ''}"></div>
+      <p class="small muted">¿Quieres más práctica? En <a href="#/speaking">Speaking</a> tienes el prompt para conversar con IA (corrige solo al final).</p>`;
+  }
+  if (k === 'writing') {
+    const task = b.write || `Escribe 80–120 palabras sobre "${(b.speaking && b.speaking.topic) || b.title}" usando al menos 3 conectores de hoy (${cu.c}). Una idea por frase, unidas con conectores.`;
+    return `${resCard({ title: '✍️ Escritura corta', when, what: esc(task), why: 'Escribir te obliga a construir frases completas y bien conectadas. Luego las dirás más rápido.', time: '10 min', skill: 'Escritura · estructura de frases', links: link('https://writeandimprove.com/', 'Corregir gratis en Write & Improve (Cambridge)') })}
+      <textarea id="wrText" placeholder="Write here…">${esc(R.text || st.text || '')}</textarea><div class="row"><span class="small muted" id="wrCount"></span><button class="btn sm" id="wrAI">Copiar prompt de corrección para tu IA</button></div>
+      <p class="small muted">Criterio: al menos 40 palabras. Copia los errores que te corrijan al <a href="#/errors">Registro de errores</a>.</p>`;
+  }
+  if (k === 'evaluation') {
+    const kind = evalKind(d), done = S.assess.some(a => a.kind === kind && a.date >= (st.started || today()));
+    return `${resCard({ title: '🎯 Evaluación del día ' + d, when, what: 'Haz la evaluación completa (gramática, vocabulario, listening, reading, speaking, writing y pronunciación). Al terminar, vuelve aquí.', why: 'Mide tus 9 competencias por separado y las compara con tu diagnóstico. Así sabes si de verdad avanzaste.', time: '60–75 min', skill: 'Las 9 competencias', links: `<a class="btn primary sm" href="#/assess/${kind}">Abrir la evaluación</a>` })}
+      <p>${done ? '<span class="pill ok">✔ Evaluación guardada</span>' : '<span class="pill warn">Pendiente: todavía no has guardado la evaluación</span>'}</p>`;
+  }
+  return '';
+}
+function rateHTML(name, opts, cur) { return `<div class="opts rate">${opts.map(([v, t]) => `<label><input type="radio" name="${name}" value="${v}" ${+cur === v ? 'checked' : ''}>${esc(t)}</label>`).join('')}</div>`; }
+const radioVal = n => { const v = $(`input[name="${n}"]:checked`); return v ? +v.value : null; };
+
+// ── Vista principal de la ruta
+const curStep = {};
+V.today = arg => {
+  const d = +arg || currentDay();
+  if (!inRoute(d)) return `<h1>Ruta de 90 días completada 🎉</h1><p class="sub">Terminaste los 90 días guiados. Haz una evaluación mensual y sigue con la <a href="#/lesson/${d}">clase del día ${d}</a> (generada a partir del currículo B2–C2).</p><button class="start" onclick="location.hash='#/lesson/${d}'">▶ CONTINUAR CON EL DÍA ${d}</button>`;
+  const b = EM.routeBase(d), st = dayState(d), mode = S.settings.mode || 'normal';
+  const all = routeSteps(d), vis = modeSteps(d, mode), P = routeProgress(d);
+  const allDone = !P.pend.length, visDone = vis.every(k => stepDone(st, k));
+  if (curStep[d] == null || !vis.includes(curStep[d])) curStep[d] = vis.find(k => !stepDone(st, k)) || null;
+  const k = curStep[d], pos = k ? vis.indexOf(k) + 1 : 0;
+  const head = `<p class="kicker">DÍA ${d} DE 90 — TU RUTA DE APRENDIZAJE</p><h1>${esc(b.title)}</h1>
+    <p class="sub">${b.level ? 'Nivel ' + b.level + ' · ' : ''}Objetivo de hoy: ${esc(objective(b))}</p>
+    <div class="card"><div class="row" style="justify-content:space-between"><div style="flex:1;min-width:200px"><div class="bar big"><span style="width:${Math.round(P.done.length / all.length * 100)}%"></span></div>
+      <span class="small muted">${P.done.length}/${all.length} actividades · faltan ~${P.left} min${isFinished(d) ? ' · <b>día terminado</b>' : ''}</span></div>
+      <div class="tabs" style="margin:0">${Object.entries(EM.modes).map(([m, o]) => `<button class="${m === mode ? 'on' : ''}" data-rmode="${m}" title="${esc(o.name)}">${o.name.replace('Día ', '')}</button>`).join('')}</div></div>
+    <div class="steps">${all.map((s, i) => `<button class="stp ${stepDone(st, s) ? 'done' : ''} ${s === k ? 'cur' : ''} ${vis.includes(s) ? '' : 'off'}" data-goto="${s}"><span>${stepDone(st, s) ? '✔' : STEP[s].icon}</span>${STEP[s].name}<small>${stepMins(s, mode)} min</small></button>`).join('')}</div>
+    ${mode !== 'normal' ? `<p class="small muted">${EM.modes[mode].name}: hoy haces solo los pasos marcados. El día ${d} queda abierto con lo que falte y lo continúas en tu próxima sesión: el programa solo avanza cuando completas todas las actividades.</p>` : ''}</div>`;
+  if (allDone || (!k && visDone)) return head + completionHTML(d, b, st, allDone);
+  const I = STEP[k];
+  return head + `<div class="card stepcard"><div class="act-head"><div><span class="pill">${I.icon} Paso ${pos} de ${vis.length}</span><h2>${I.name}</h2><span class="small muted">${stepMins(k, mode)} min · ${I.skill}</span></div>${stepDone(st, k) ? '<span class="pill ok">✔ Hecho</span>' : ''}</div>
+    <p class="small"><b>Por qué hoy:</b> ${I.why}</p>${stepBody(k, d, b, st, pos)}
+    <div class="stepnav">${pos > 1 ? `<button class="btn" data-goto="${vis[pos - 2]}">← Anterior</button>` : '<span></span>'}
+      <span class="row">${!stepDone(st, k) && pos < vis.length ? `<button class="btn sm" data-skip="1">Hacerlo después</button>` : ''}<button class="btn primary big" data-complete="${k}">${stepDone(st, k) ? 'Siguiente →' : pos === vis.length ? 'Completar ✔' : 'Completar y seguir →'}</button></span></div></div>`;
+};
+function objective(b) {
+  if (b.kind === 'eval') return 'medir tus 9 competencias y compararlas con el diagnóstico.';
+  if (b.kind !== 'lesson') return 'consolidar lo aprendido y reforzar tus errores más repetidos.';
+  return `entender y usar "${(b.grammar && b.grammar.topic) || b.title}" y conectar ideas con ${EM.connectors[b.conn].c}.`;
+}
+function completionHTML(d, b, st, allDone) {
+  const R = st.steps || {}, mode = S.settings.mode || 'normal', cu = EM.connectors[b.conn];
+  const nb = inRoute(d + 1) ? EM.routeBase(d + 1) : null;
+  const res = Object.entries(R).filter(([, v]) => v.done).map(([k, v]) => `<tr><td>${STEP[k].icon} ${STEP[k].name}</td><td>${v.score != null ? `<b>${v.score} %</b>` : v.rate != null ? (k === 'speaking' ? `fluidez ${v.rate}/5${v.conn != null ? ` · ${v.conn} conectores` : ''}` : `comprensión ~${v.rate} %`) : v.words ? `${v.words} palabras` : '✔'}</td></tr>`).join('');
+  const errs = (st.errs || []).slice(0, 8);
+  const rec = [];
+  const g = R.grammar || R.review;
+  if (g && g.score != null) rec.push(g.score >= 80 ? 'Conectores y gramática: muy bien. Mañana sube la dificultad.' : 'Conectores y gramática por debajo del 80 %: los fallos volverán como refuerzo automático en los próximos días.');
+  if (R.listening && R.listening.rate != null) rec.push(R.listening.rate <= 50 ? 'Listening difícil: el próximo audio será de un nivel más fácil. Vuelve a escuchar el de hoy de fondo esta noche.' : R.listening.rate >= 90 ? 'Listening muy bien: si se repite, el siguiente audio sube de nivel.' : 'Listening en buen nivel: mantenemos la dificultad.');
+  if (R.speaking && R.speaking.rate != null) rec.push(R.speaking.rate <= 2 ? 'Fluidez baja: mañana tendrás frases de apoyo. Practica 2 min más hablando solo (en la ducha, caminando).' : R.speaking.rate >= 4 ? 'Buena fluidez: el speaking de los próximos días será más largo y con conectores más avanzados.' : 'Fluidez en progreso: intenta usar 1 conector más que hoy.');
+  if (dueCards().length) rec.push(`Tienes ${dueCards().length} tarjetas de vocabulario pendientes: repásalas antes de dormir.`);
+  if (!allDone) {
+    const P = routeProgress(d);
+    return `<div class="card done-card"><h2>Sesión ${mode === 'busy' ? 'corta' : 'de emergencia'} completada ✔</h2><p>Hiciste lo esencial de hoy. El día ${d} sigue abierto: faltan <b>${P.pend.map(k => STEP[k].name).join(', ')}</b> (~${P.left} min). Los harás en tu próxima sesión.</p>
+      ${res ? `<table>${res}</table>` : ''}<div class="row" style="margin-top:10px"><input type="number" id="shortMins" value="${modeSteps(d, mode).reduce((a, k) => a + stepMins(k, mode), 0)}" style="width:80px"> min <button class="btn ok" id="logShort" ${st.shortLogged === today() ? 'disabled' : ''}>${st.shortLogged === today() ? '✔ Sesión registrada' : 'Registrar la sesión'}</button>
+      <button class="btn" data-rmode="normal">Seguir con el día completo</button></div></div>`;
+  }
+  return `<div class="card done-card"><h2>${isFinished(d) ? '✔ Día ' + d + ' terminado' : '¡Completaste todas las actividades del día ' + d + '! 🎉'}</h2>
+    <div class="grid g2"><div><h3>Lo que aprendiste hoy</h3><ul class="clean">
+      ${b.grammar && b.grammar.topic ? `<li>📺 ${esc(b.grammar.topic)}</li>` : ''}<li>🔗 Conectores: <b>${esc(cu.c)}</b> (${esc(cu.t)})</li>
+      ${b.reading ? `<li>📖 ${esc(b.reading.book.split(' — ')[0])}: ${esc(b.reading.chapter)}</li>` : ''}${b.vocab.length ? `<li>🗂 ${b.vocab.slice(0, 4).map(v => esc(v.split(' — ')[0])).join(' · ')}…</li>` : ''}</ul>
+      ${b.vocab.length ? `<button class="btn sm" id="rVocab">+ Añadir el vocabulario de hoy a mi repaso</button>` : ''}</div>
+    <div><h3>Resultados</h3><table>${res}</table></div></div>
+    <h3>Errores importantes</h3>${errs.length ? `<table><tr><th>Ejercicio</th><th>Tu respuesta</th><th>Correcto</th></tr>${errs.map(e => `<tr><td class="small">${esc(e.q || '')}</td><td class="small" style="color:var(--bad)">${esc(e.your || '(vacío)')}</td><td class="small" style="color:var(--ok)">${esc(e.right)}</td></tr>`).join('')}</table><p class="small muted">Los errores de conectores ya están en tu <a href="#/errors">Registro de errores</a> y volverán como refuerzo.</p>` : '<p class="muted">Sin errores en los ejercicios corregidos. ¡Bien!</p>'}
+    <h3>Recomendaciones</h3><ul class="clean">${rec.map(r => `<li>${esc(r)}</li>`).join('') || '<li>Sigue así.</li>'}</ul>
+    <h3>Preparación para mañana</h3>${nb ? `<p><b>Día ${d + 1}: ${esc(nb.title)}</b>${nb.kind === 'lesson' ? ` · conectores: ${esc(EM.connectors[nb.conn].c)}` : ''}.</p><p class="small">Esta noche (opcional, inmersión pasiva): vuelve a escuchar de fondo el audio de hoy. Mañana empezarás recordando lo de hoy.</p>` : '<p>Mañana empieza tu etapa post-ruta.</p>'}
+    ${isFinished(d) ? `<button class="start" onclick="location.hash='#/today/${d + 1}'">▶ IR AL DÍA ${d + 1}</button>` : `<div class="row"><input type="number" id="rMins" value="${routeSteps(d).reduce((a, k) => a + ROUTE_MIN[k], 0)}" style="width:80px"> min de estudio activo <button class="btn ok big" id="rFinish">Terminar el día ${d}</button></div>`}</div>`;
+}
+V.today_after = arg => {
+  const d = +arg || currentDay(); if (!inRoute(d)) return;
+  const b = EM.routeBase(d), st = dayState(d); st.steps ||= {};
+  const keep = () => { st.started ||= today(); S.days[d] = st; save(); };
+  const setStep = (k, obj) => { st.steps[k] = { ...(st.steps[k] || {}), ...obj }; keep(); };
+  const addErrs = errs => { st.errs = [...errs.map(e => ({ q: e.q, your: e.your, right: e.right })), ...(st.errs || [])].slice(0, 20); };
+  $$('[data-rmode]').forEach(x => x.onclick = () => { S.settings.mode = x.dataset.rmode; save(); curStep[d] = null; route(); });
+  $$('[data-goto]').forEach(x => x.onclick = () => { const m = S.settings.mode || 'normal'; if (!modeSteps(d, m).includes(x.dataset.goto)) { S.settings.mode = 'normal'; save(); } curStep[d] = x.dataset.goto; route(); });
+  const sk = $('[data-skip]'); if (sk) sk.onclick = () => { const vis = modeSteps(d, S.settings.mode || 'normal'); curStep[d] = vis[vis.indexOf(curStep[d]) + 1]; route(); };
+  // corregir ejercicios
+  $$('[data-check]').forEach(x => x.onclick = () => {
+    const k = x.dataset.check;
+    if (k === 'dict') { exGroups.listening.forEach((s, i) => { const sc = wordScore(s, $('#dc-' + i).value); $(`#dc-${i}-f`).innerHTML = sc >= 0.9 ? `<span class="fb-ok">✔ ${Math.round(sc * 100)} %</span>` : `<span class="fb-bad">${Math.round(sc * 100)} % — ${esc(s)}</span>`; }); return; }
+    const p = { activation: 'act', grammar: 'gr', review: 'rv' }[k], r = exCheck(exGroups[k], p);
+    if (k === 'activation') exGroups.activation.forEach((it, i) => addScore(it.from, r.errs.some(e => e.q === it.q && e.from === it.from) ? 0 : 100, 'recall'));
+    if (k === 'grammar' || k === 'review') {
+      logConnErrors(r.errs);
+      const c = adapt().conn; const wuEx = exGroups[k].filter(e => e.tag && /^Refuerzo|^Repaso/.test(e.tag));
+      [...new Set(wuEx.map(e => e.unit))].forEach(u => { if (!r.errs.some(e => e.unit === u)) c[u] = Math.max(0, (c[u] || 0) - 2); });
+      if (k === 'grammar') addScore(d, r.score, 'ruta');
+      else { const byDay = {}; exGroups.review.forEach(e => { if (e.from) (byDay[e.from] ||= []).push(r.errs.some(x => x.q === e.q && x.from === e.from) ? 0 : 1); }); Object.entries(byDay).forEach(([dd, arr]) => addScore(+dd, arr.reduce((a, v) => a + v, 0) / arr.length * 100, 'weekly')); }
+    }
+    addErrs(r.errs); setStep(k, { score: r.score, checked: true });
+    $('#res-' + k).innerHTML = `<b>${r.ok}/${r.n} · ${r.score} %</b> ${r.score >= 80 ? '✔ ¡Muy bien!' : '— revisa las correcciones en rojo'}`;
+  });
+  const wr = $('#wrText'); if (wr) { const cnt = () => $('#wrCount').textContent = `${wr.value.trim().split(/\s+/).filter(Boolean).length} palabras`; cnt(); wr.oninput = cnt; $('#wrAI').onclick = () => navigator.clipboard.writeText(EM.aiPrompts.correction.replace('{LEVEL}', overallLevel() || 'B1').replace('{TEXT}', wr.value)).then(() => toast('Prompt + texto copiados. Pégalo en tu IA.')); }
+  // completar paso (con criterio)
+  const cb = $('[data-complete]'); if (cb) cb.onclick = () => {
+    const k = cb.dataset.complete, R = st.steps[k] || {};
+    if (!R.done) {
+      if (k === 'activation' && exGroups.activation.length && !R.checked) return toast('Primero pulsa "Comprobar" en el recuerdo activo');
+      if ((k === 'grammar' || k === 'review') && !R.checked) return toast('Primero pulsa "Comprobar todo" en los ejercicios');
+      if (k === 'listening') { const v = radioVal('lsRate'); if (v == null) return toast('Indica cuánto entendiste'); const A = adapt(); const lvl = listenLevel(d); A.listenHist.push(v); if (v <= 50) A.listen = Math.max(-2, A.listen - 1); else if (v >= 90 && A.listenHist.slice(-2).every(x => x >= 80)) A.listen = Math.min(2, A.listen + 1); setStep(k, { rate: v, lvl, ideas: $('#lsIdeas').value, conn: $('#lsConn').value }); }
+      if (k === 'reading') { const v = radioVal('rdRate'); if (v == null) return toast('Indica cuánto entendiste'); if ($('#rdAns').value.trim().split(/\s+/).length < 15) return toast('Responde las preguntas (al menos unas líneas en inglés)'); setStep(k, { rate: v, ans: $('#rdAns').value }); }
+      if (k === 'speaking') { const v = radioVal('spRate'); if (v == null) return toast('Evalúa tu fluidez (1–5)'); adapt().fluency.push(v); setStep(k, { rate: v, conn: $('#spConn').value === '' ? null : +$('#spConn').value }); }
+      if (k === 'writing') { const n = wr.value.trim().split(/\s+/).filter(Boolean).length; if (n < 40) return toast(`Escribe al menos 40 palabras (llevas ${n})`); st.text = wr.value; setStep(k, { text: wr.value, words: n }); }
+      if (k === 'evaluation' && !S.assess.some(a => a.kind === evalKind(d) && a.date >= (st.started || today()))) return toast('Guarda primero la evaluación (botón "Abrir la evaluación")');
+      setStep(k, { done: true, date: today() });
+    }
+    const vis = modeSteps(d, S.settings.mode || 'normal'); curStep[d] = vis.slice(vis.indexOf(k) + 1).find(s => !stepDone(st, s)) || vis.find(s => !stepDone(st, s)) || null; route();
+  };
+  const ls = $('#logShort'); if (ls) ls.onclick = () => { logSession(+$('#shortMins').value, 'active', `Ruta día ${d} (sesión corta)`); st.shortLogged = today(); keep(); toast('Sesión registrada. Tu racha sigue 🔥'); route(); };
+  const rv = $('#rVocab'); if (rv) rv.onclick = () => { let n = 0; b.vocab.forEach(x => { const [f, ...m] = x.split(' — '); if (addCard(f.trim(), m.join(' — ').trim(), { context: b.title, day: d })) n++; }); save(); toast(n ? `${n} expresiones añadidas al repaso` : 'Ya estaban en tu repaso'); };
+  const rf = $('#rFinish'); if (rf) rf.onclick = () => { st.finished = true; st.finishedDate = today(); st.mode = 'ruta'; keep(); if (S.timer && S.timer.day === d) S.timer = null; logSession(+$('#rMins').value || 0, 'active', `Ruta día ${d}`); toast('¡Día terminado! 🔥'); route(); };
+};
+
+// Estado de uso de los recursos de la biblioteca
+let _use;
+function usage() {
+  if (_use) return _use; const m = new Map();
+  const add = (key, d) => { if (!key) return; key = norm(key); if (!m.has(key)) m.set(key, []); if (!m.get(key).includes(d)) m.get(key).push(d); };
+  for (let d = 1; d <= 90; d++) { const b = EM.routeBase(d); if (b.grammar) { add(b.grammar.url, d); add(b.grammar.mentor, d); } if (b.pron) { add(b.pron.url, d); add(b.pron.mentor, d); } if (b.reading) add(b.reading.book.split(' (')[0], d); const L = EM.listenFor(d, EM.defaultListenLevel(d)); add(L.url, d); add('ch:' + L.ch, d); }
+  return _use = m;
+}
+function useBadge(keys, fuzzy) {
+  const U = usage(); let days = [];
+  keys.filter(Boolean).forEach(k => { const n = norm(k); if (U.has(n)) days.push(...U.get(n)); if (fuzzy) U.forEach((v, key) => { if (!key.startsWith('http') && !key.startsWith('ch:') && key.length > 3 && (key.includes(n) || n.includes(key))) days.push(...v); }); });
+  days = [...new Set(days)].sort((a, b) => a - b);
+  if (!days.length) return '<span class="pill gray">○ Complementario opcional</span>';
+  const pend = days.filter(x => !isFinished(x)), used = days.filter(isFinished);
+  return (pend.length ? `<span class="pill warn" title="Días: ${pend.join(', ')}">📌 Asignado · día ${pend[0]}${pend.length > 1 ? ` (+${pend.length - 1})` : ''}</span> ` : '') + (used.length ? `<span class="pill ok">✔ Usado ${used.length === 1 ? '(día ' + used[0] + ')' : used.length + ' veces'}</span>` : '');
+}
+const useLegend = '<p class="small"><span class="pill warn">📌 Asignado</span> lo usarás en una clase de tu ruta · <span class="pill ok">✔ Usado</span> ya lo usaste · <span class="pill gray">○ Complementario opcional</span> extra para tu tiempo libre. La biblioteca es el repositorio; <a href="#/today">la ruta diaria</a> es donde se usan los recursos.</p>';
+
 // ───────────── 5. CALENDARIO ─────────────
 V.calendar = () => {
-  const cur = currentDay(), upto = Math.max(60, Math.ceil((cur + 10) / 30) * 30);
-  const cells = []; for (let d = 1; d <= upto; d++) { const day = getDay(d); cells.push(`<a class="dcell ${isFinished(d) ? 'done' : ''} ${d === cur ? 'today' : ''} ${day.isReview ? 'rev' : ''} ${day.isEval ? 'ev' : ''}" href="#/lesson/${d}" style="text-decoration:none;color:inherit"><b>Día ${d}</b>${esc(day.title).slice(0, 38)}</a>`); }
+  const cur = currentDay(), upto = Math.max(90, Math.ceil((cur + 10) / 30) * 30);
+  const cells = []; for (let d = 1; d <= upto; d++) { const day = getDay(d); cells.push(`<a class="dcell ${isFinished(d) ? 'done' : ''} ${d === cur ? 'today' : ''} ${day.isReview ? 'rev' : ''} ${day.isEval ? 'ev' : ''}" href="#/${d <= 90 ? 'today' : 'lesson'}/${d}" style="text-decoration:none;color:inherit"><b>Día ${d}</b>${esc(day.title).slice(0, 38)}</a>`); }
   return `<h1>Calendario</h1><p class="sub">Verde: terminado · Morado: evaluación · Gris: repaso · Borde azul: hoy</p>
   <div class="grid g3"><div class="card"><h3>Plan de 30 días</h3><p class="small">Reconstruir bases A0–A2, rutina diaria, pronunciación desde el IPA, todos los tiempos básicos y entrada a B1. Día 30: evaluación comparada con el diagnóstico.</p></div>
   <div class="card"><h3>Plan de 60 días</h3><p class="small">Consolidar B1 (pasiva, estilo indirecto, relativas, condicionales) y tocar B2–C1 (inversión, cleft, participios, negociación). Día 60: evaluación + nuevo diagnóstico + EF SET.</p></div>
-  <div class="card"><h3>Después del día 60</h3><p class="small">La academia genera la clase de cada día recorriendo las unidades B2 → C1 → C2 del currículo, con repaso cada 7 días y evaluación cada 30.</p></div></div>
+  <div class="card"><h3>Días 61–90</h3><p class="small">Discurso y fluidez: conectores avanzados, frases complejas, opinar, contar historias, reuniones, presentaciones y persuadir. Día 90: evaluación. Después, la academia genera clases del currículo B2 → C2.</p></div></div>
+  <div class="card"><h3>Cómo se asignan los recursos cada día</h3><ul class="clean small"><li><b>Conectores:</b> 30 unidades, una nueva cada 3 días (de and/but/so a nevertheless/albeit). Lo que fallas vuelve como refuerzo.</li><li><b>Listening:</b> un video real por día (VOA y Bob the Canadian → BBC 6 Minute English, Vanessa, All Ears English → TED-Ed, TED, Learn English With TV Series), con el minuto exacto. El nivel se ajusta a tu comprensión.</li><li><b>Reading:</b> Aesop's Fables (días 1–21) → The Call of the Wild → Sherlock Holmes → The Great Gatsby, con capítulo y párrafos exactos.</li><li><b>Gramática y pronunciación:</b> la clase verificada de un profesor de tu biblioteca + ejercicios del British Council.</li></ul></div>
   <div class="card"><div class="daygrid">${cells.join('')}</div></div>
   <div class="grid g2"><div class="card"><h3>Plan semanal</h3><table>${EM.weekly.map(([a, b]) => `<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join('')}</table></div>
   <div class="card"><h3>Plan mensual</h3><ul class="clean">${EM.monthly.map(x => `<li>${esc(x)}</li>`).join('')}</ul><h3>Modalidades</h3><ul class="clean"><li><b>Día normal</b> (60–90 min): los 8 bloques.</li><li><b>Día ocupado</b> (30 min): vocabulario, gramática, speaking corto, repaso.</li><li><b>Día de emergencia</b> (15 min): solo vocabulario + repaso. Nunca cero.</li></ul><p class="small muted">La inmersión pasiva es aparte y flexible; no cuenta como estudio activo.</p></div></div>`;
 };
 
 // ───────────── 6–11. BIBLIOTECAS ─────────────
-V.mentors = () => `<h1>Biblioteca de mentores</h1><p class="sub">Profesores seleccionados por especialidad. Todos gratuitos en YouTube. Enlaces verificados el 10-12-2026.</p>
+V.mentors = () => `<h1>Biblioteca de mentores</h1><p class="sub">Profesores seleccionados por especialidad. Todos gratuitos en YouTube. Enlaces verificados el 10-12-2026.</p>${useLegend}
   ${filterTabs('ment', ['todos', 'grammar', 'pronunciation', 'listening', 'speaking', 'vocabulary', 'writing', 'business', 'exams'])}
-  <div class="grid g2" id="mentList">${EM.mentors.map(m => `<div class="card" data-areas="${m.areas.join(' ')}"><div class="act-head"><h3>${esc(m.name)}</h3><span class="pill">${m.level}</span></div>
+  <div class="grid g2" id="mentList">${EM.mentors.map(m => `<div class="card" data-areas="${m.areas.join(' ')}"><div class="act-head"><h3>${esc(m.name)}</h3><span class="pill">${m.level}</span></div><p>${useBadge([m.name.replace(/ \(.*\)$/, ''), m.name, ...m.videos.map(v => v[1])], true)}</p>
    <p class="small"><b>${esc(m.specialty)}</b> · Acento: ${esc(m.accent)}</p><p class="small"><b>Método:</b> ${esc(m.method)}</p><p class="small"><b>Por qué:</b> ${esc(m.why)}</p>
    <p class="small">${link(m.channel, 'Canal oficial')}${m.playlist ? ' · ' + esc(m.playlist) : ''}</p>
    ${m.videos.length ? `<p class="small"><b>Videos:</b></p><ul class="clean small">${m.videos.map(([t, u]) => `<li>${link(u, t)}</li>`).join('')}</ul>` : ''}
@@ -433,9 +741,9 @@ function wireFilter(id, sel, test) { $$(`[data-ftabs="${id}"] button`).forEach(b
 const speedTxt = s => ['', 'lenta', 'normal-lenta', 'normal', 'rápida', 'muy rápida'][s];
 
 V.youtube = () => { const cats = [...new Set(EM.youtube.map(y => y.cat))];
-  return `<h1>Biblioteca de YouTube</h1><p class="sub">Inglés natural por temas. Elige por nivel: si entiendes menos del 60 %, baja; si más del 90 %, sube.</p>
-  ${filterTabs('yt', ['todos', ...cats])}<div class="card"><table id="ytT"><tr><th>Canal</th><th>Categoría</th><th>Nivel</th><th>Acento</th><th>Velocidad</th><th>Vocabulario</th><th>Ejercicio</th></tr>
-  ${EM.youtube.map(y => `<tr data-cat="${esc(y.cat)}"><td>${link(y.url, y.name)}</td><td class="small">${esc(y.cat)}</td><td><span class="pill">${y.level}</span></td><td class="small">${esc(y.accent)}</td><td class="small">${speedTxt(y.speed)}</td><td class="small">${esc(y.vocab)}</td><td class="small">${esc(y.exercise)}</td></tr>`).join('')}</table></div>`; };
+  return `<h1>Biblioteca de YouTube</h1><p class="sub">Inglés natural por temas. Elige por nivel: si entiendes menos del 60 %, baja; si más del 90 %, sube.</p>${useLegend}
+  ${filterTabs('yt', ['todos', ...cats])}<div class="card"><table id="ytT"><tr><th>Canal</th><th>En tu ruta</th><th>Categoría</th><th>Nivel</th><th>Acento</th><th>Velocidad</th><th>Vocabulario</th><th>Ejercicio</th></tr>
+  ${EM.youtube.map(y => `<tr data-cat="${esc(y.cat)}"><td>${link(y.url, y.name)}</td><td>${useBadge(['ch:' + y.name])}</td><td class="small">${esc(y.cat)}</td><td><span class="pill">${y.level}</span></td><td class="small">${esc(y.accent)}</td><td class="small">${speedTxt(y.speed)}</td><td class="small">${esc(y.vocab)}</td><td class="small">${esc(y.exercise)}</td></tr>`).join('')}</table></div>`; };
 V.youtube_after = () => wireFilter('yt', '#ytT tr[data-cat]', (el, f) => f === 'todos' || el.dataset.cat === f);
 
 V.music = () => { const cats = [...new Set(EM.music.map(m => m.cat))];
@@ -447,10 +755,11 @@ V.music = () => { const cats = [...new Set(EM.music.map(m => m.cat))];
   <p class="small">${link('https://www.lyricstraining.com/', 'LyricsTraining: practica con letra autorizada (rellenar huecos)')}</p></div>`; };
 V.music_after = () => wireFilter('mu', '#muT tr[data-cat]', (el, f) => f === 'todos' || el.dataset.cat === f);
 
-V.podcasts = () => `<h1>Podcasts, entrevistas y libros</h1><p class="sub">Progresión de claro y lento a nativo y rápido. Velocidad: 1 lenta → 5 muy rápida.</p>
+V.podcasts = () => `<h1>Podcasts, entrevistas y libros</h1><p class="sub">Progresión de claro y lento a nativo y rápido. Velocidad: 1 lenta → 5 muy rápida.</p>${useLegend}
+  <div class="card"><h3>Lecturas de tu ruta de 90 días (capítulos asignados día a día)</h3><table>${[...new Set(EM.readingUnits.map(r => r.book))].map(bk => { const us = EM.readingUnits.filter(r => r.book === bk); return `<tr><td><b>${esc(bk)}</b><br><span class="small muted">${us.length} fragmentos · nivel ${esc(us[0].level)}</span></td><td>${link(us[0].url.split('#')[0], 'Project Gutenberg')}</td><td>${useBadge([bk.split(' (')[0]])}</td></tr>`; }).join('')}</table></div>
   <div class="card"><table><tr><th>Podcast</th><th>Nivel</th><th>Velocidad</th><th>Acento</th><th>Tipo</th><th>Nota</th></tr>${[...EM.podcasts].sort((a, b) => a.speed - b.speed).map(p => `<tr><td>${link(p.url, p.name)}</td><td><span class="pill">${p.level}</span></td><td>${p.speed}</td><td class="small">${esc(p.accent)}</td><td class="small">${esc(p.type)}</td><td class="small">${esc(p.note)}</td></tr>`).join('')}</table></div>
   <div class="grid g2"><div class="card"><h3>Audiolibros gratis y legales</h3>${EM.audiobooks.map(a => `<p>${link(a.url, a.name)}<br><span class="small muted">${esc(a.note)}</span></p>`).join('')}</div>
-  <div class="card"><h3>Libros por nivel (dominio público)</h3><table>${EM.books.map(b => `<tr><td><span class="pill">${b.level}</span></td><td><b>${esc(b.title)}</b><br><span class="small muted">${esc(b.why)}</span></td></tr>`).join('')}</table><p class="small muted">Búscalos en Project Gutenberg (texto) y LibriVox (audio).</p></div></div>`;
+  <div class="card"><h3>Libros por nivel (dominio público)</h3><table>${EM.books.map(b => `<tr><td><span class="pill">${b.level}</span></td><td><b>${esc(b.title)}</b> ${useBadge([b.title.split(' — ')[0]], true)}<br><span class="small muted">${esc(b.why)}</span></td></tr>`).join('')}</table><p class="small muted">Búscalos en Project Gutenberg (texto) y LibriVox (audio).</p></div></div>`;
 
 V.screen = () => `<h1>Películas y series</h1><p class="sub">La ficción NO siempre representa el inglés profesional ni el cotidiano: cada título indica qué lenguaje vas a encontrar. Usa la plataforma legal que tengas disponible en tu país.</p>
   <div class="grid g2"><div class="card"><h3>Progresión de subtítulos</h3><ol class="clean">${EM.subtitleSteps.map(s => `<li>${esc(s.replace(/^\d\. /, ''))}</li>`).join('')}</ol></div>

@@ -14,3 +14,10 @@
 - `js/data/assessments.js` — diagnóstico, rúbricas MCER y prompts de IA
 - `js/data/programs.js` — speaking, inmersión, pronunciación, lectura/escritura, inglés profesional, horarios
 - `js/app.js` — la aplicación
+
+## Ruta guiada de 90 días (nuevo)
+- **Inicio → START / CONTINUAR**: abre "DÍA X — TU RUTA DE APRENDIZAJE". Las actividades salen una por una, en orden: Activación → Listening → Reading → Gramática y conectores → Speaking → Writing.
+- Cada paso tiene un criterio para avanzar (comprobar ejercicios, autoevaluarte o escribir 40+ palabras). Si cierras la app, retomas donde lo dejaste.
+- El programa **solo avanza cuando completas todas las actividades** del día, no porque pase el tiempo. En un día ocupado o de emergencia haces lo esencial y el día queda abierto.
+- Adaptación: los conectores que fallas vuelven como refuerzo; el nivel de listening baja o sube según tu comprensión; el speaking se apoya o se complica según tu fluidez.
+- Archivos nuevos: `js/data/connectors.js` (30 unidades de conectores), `js/data/tracks.js` (lecturas de Gutenberg con capítulo y párrafos, y videos de listening por nivel), `js/data/route90.js` (días 61–90 y montaje de la ruta).

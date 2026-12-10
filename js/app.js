@@ -25,12 +25,70 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600); }
 
 // ───────────── Voz (TTS) ─────────────
-function speak(text, rate = 0.95) {
-  if (!('speechSynthesis' in window)) return toast('Tu navegador no tiene voz sintética.');
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = rate;
-  const v = speechSynthesis.getVoices().filter(v => v.lang.startsWith('en'));
-  u.voice = v.find(v => /natural|online/i.test(v.name) && /US|GB/.test(v.lang)) || v.find(v => v.lang === 'en-US') || v[0] || null;
+// Causa del problema anterior: el navegador solo tenía voces en español (es-MX). Al no encontrar voz inglesa,
+// leía el texto inglés con la voz española. Ahora: 1) audio grabado con voz neuronal inglesa (Microsoft Ava en-US /
+// Sonia en-GB) para todo lo que hay en audio/; 2) si falta, SOLO voces del sistema cuyo idioma empiece por "en-";
+// 3) si no hay ninguna voz inglesa, no se habla en español: se avisa.
+const ACC = () => (S.settings.accent === 'gb' ? 'gb' : 'us');
+const ACC_NAME = { us: 'inglés americano', gb: 'inglés británico' };
+const ttsKey = t => String(t).replace(/\s+/g, ' ').trim();
+function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(16).padStart(8, '0'); }
+const AUDIO_SET = new Set((EM.audioKeys || '').split(','));
+const LETTER_SEQ = /^[A-Za-z](\.\s*[A-Za-z])*\.?$/;
+const hasAudio = t => { const k = ttsKey(t); return LETTER_SEQ.test(k) || AUDIO_SET.has(fnv(k)); };
+const player = new Audio(); player.preload = 'auto';
+let seqTok = 0;
+function playFiles(list, rate, gap = 0) {
+  const my = ++seqTok; let i = 0;
+  const next = () => {
+    if (my !== seqTok || i >= list.length) return;
+    player.src = list[i++]; player.playbackRate = rate; player.preservesPitch = true;
+    player.onended = () => setTimeout(next, gap);
+    player.play().catch(e => { if (e.name !== 'AbortError') toast('No se pudo reproducir el audio: ' + e.message); });
+  };
+  next();
+}
+// Devuelve los archivos de audio grabado para un texto, o null si no está grabado
+function audioFor(text, rate = 0.95, acc = ACC()) {
+  const k = ttsKey(text); if (!k) return null;
+  const slow = rate < 0.8; // los botones 🐢 usan una grabación lenta real, no audio estirado
+  if (LETTER_SEQ.test(k)) { // letras sueltas o deletreo ("C. A. T"): un clip por letra con su nombre inglés
+    const ls = k.toUpperCase().replace(/[^A-Z]/g, '').split('');
+    return { files: ls.map(c => `audio/${acc}/L_${c}${slow ? 's' : ''}.mp3`), rate: 1, gap: ls.length > 1 ? (slow ? 420 : 240) : 0 };
+  }
+  const h = fnv(k);
+  return AUDIO_SET.has(h) ? { files: [`audio/${acc}/${h}${slow ? 's' : ''}.mp3`], rate: slow ? (rate < 0.6 ? 0.9 : 1) : Math.min(1, rate / 0.95), gap: 0 } : null;
+}
+function speak(text, rate = 0.95, acc = ACC()) {
+  const k = ttsKey(text); if (!k) return;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  const a = audioFor(k, rate, acc);
+  if (a) return playFiles(a.files, a.rate, a.gap);
+  (window.__ttsMiss ||= []).push(k);
+  systemSpeak(k, rate, acc);
+}
+// Varias reproducciones seguidas (repetir, comparar acentos, modelo y después tu voz)
+function speakChain(parts, gap = 800) {
+  const files = []; for (const p of parts) { if (p.url) { files.push(p.url); continue; } const a = audioFor(p.t, p.rate || 0.95, p.acc || ACC()); if (!a) return speak(p.t, p.rate, p.acc); files.push(...a.files); }
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  playFiles(files, 1, gap);
+}
+// Respaldo: voces del sistema, solo en inglés
+function englishVoice(acc) {
+  const want = acc === 'gb' ? 'en-GB' : 'en-US';
+  const v = speechSynthesis.getVoices().filter(v => /^en[-_]/i.test(v.lang));
+  const good = x => /natural|online|google|neural/i.test(x.name);
+  const same = v.filter(x => x.lang.replace('_', '-').toLowerCase() === want.toLowerCase());
+  return same.find(good) || same[0] || v.find(good) || v[0] || null;
+}
+function systemSpeak(text, rate, acc, retried) {
+  if (!('speechSynthesis' in window)) return toast('Este audio aún no está grabado y tu navegador no tiene voz.');
+  const voice = englishVoice(acc);
+  if (!voice) {
+    if (!retried && !speechSynthesis.getVoices().length) { speechSynthesis.onvoiceschanged = () => { speechSynthesis.onvoiceschanged = null; systemSpeak(text, rate, acc, true); }; return; }
+    return toast('Este audio aún no está grabado y tu navegador no tiene ninguna voz en inglés (solo español). Para no enseñarte mal, no lo leo. Abre la app en Microsoft Edge o instala una voz inglesa en Windows.');
+  }
+  const u = new SpeechSynthesisUtterance(text); u.voice = voice; u.lang = voice.lang; u.rate = rate;
   speechSynthesis.speak(u);
 }
 if ('speechSynthesis' in window) speechSynthesis.getVoices();
@@ -82,8 +140,8 @@ function wireRecorders(root = document) {
 function listenOnce(cb) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return cb(null, 'Tu navegador no permite reconocimiento de voz. Usa Chrome o evalúate con la rúbrica.');
-  const r = new SR(); r.lang = 'en-US'; r.interimResults = false; r.maxAlternatives = 1;
-  r.onresult = e => cb(e.results[0][0].transcript);
+  const r = new SR(); r.lang = ACC() === 'gb' ? 'en-GB' : 'en-US'; r.interimResults = false; r.maxAlternatives = 3;
+  r.onresult = e => cb(e.results[0][0].transcript, null, [...e.results[0]].map(x => x.transcript));
   r.onerror = e => cb(null, 'Reconocimiento de voz no disponible (' + e.error + '). Evalúate con la rúbrica.');
   r.start();
 }
@@ -192,7 +250,7 @@ function addCard(front, meaning, extra = {}) {
 
 // ───────────── Navegación ─────────────
 const NAV = [
-  ['hoy', 'Hoy', '☀️'], ['camino', 'Mi camino', '🗺️'], ['vocabulary', 'Repaso', '🗂'], ['assess', 'Evaluaciones', '🎯'], ['progress', 'Mi progreso', '📈'],
+  ['hoy', 'Hoy', '☀️'], ['camino', 'Mi camino', '🗺️'], ['pronuncia', 'Pronunciación', '🗣️'], ['vocabulary', 'Repaso', '🗂'], ['assess', 'Evaluaciones', '🎯'], ['progress', 'Mi progreso', '📈'],
 ];
 function renderNav(active) {
   let n = 0;
@@ -208,12 +266,15 @@ function route() {
   const fn = V[view] || V.hoy;
   $('#main').innerHTML = fn(arg) || '';
   (V[view + '_after'] || (() => {}))(arg);
-  wireRecorders($('#main'));
+  wireRecorders($('#main')); syncAccent();
   $$('[data-say]').forEach(b => b.onclick = () => speak(b.dataset.say, +(b.dataset.rate || 0.95)));
   $$('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText($(b.dataset.copy).textContent).then(() => toast('Copiado. Pégalo en ChatGPT, Claude o Gemini.')); });
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
+const accentToggle = () => `<div class="acc-toggle" role="group" aria-label="Acento de la voz"><button data-acc="us" class="${ACC() === 'us' ? 'on' : ''}" aria-pressed="${ACC() === 'us'}">Americano · EE. UU.</button><button data-acc="gb" class="${ACC() === 'gb' ? 'on' : ''}" aria-pressed="${ACC() === 'gb'}">Británico · R. Unido</button></div>`;
+const syncAccent = () => { document.body.classList.toggle('acc-gb', ACC() === 'gb'); $$('[data-acc]').forEach(b => { const on = b.dataset.acc === ACC(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); };
+document.addEventListener('click', e => { const b = e.target.closest('[data-acc]'); if (!b) return; S.settings.accent = b.dataset.acc; save(); syncAccent(); toast('Voz en ' + ACC_NAME[ACC()] + '. Se mantiene en todas las lecciones hasta que la cambies.'); speak('Hello! Z. Schedule.'); });
 
 // ───────────── 1. DASHBOARD ─────────────
 V.dashboard = () => {
@@ -746,7 +807,7 @@ function drillHTML(key, dr) {
     return `<div class="drill" data-dk="${key}">${t}<p class="small muted">Toca las frases en el orden correcto.</p><ol class="ord-out"></ol><div class="ord-in">${sh.map(([l, i]) => `<button class="chip-b" data-ord="${i}">${esc(l)}</button>`).join('')}</div><button class="btn sm" data-ord-reset>↺ Reiniciar</button><div class="dr-score"></div></div>`;
   }
   if (dr.type === 'say')
-    return `<div class="drill" data-dk="${key}">${t}${dr.items.map((s, i) => `<div class="dr-row" data-i="${i}"><button class="play" data-say="${esc(s)}">🔊</button><b class="say-t">${esc(s)}</b><button class="btn sm mic" data-mic>🎙️ Decirlo</button><button class="btn sm ghost" data-self>Lo dije bien</button><span class="dr-fb"></span></div>`).join('')}<div class="dr-score"></div></div>`;
+    return `<div class="drill" data-dk="${key}">${t}${dr.items.map((s, i) => `<div class="dr-row" data-i="${i}"><button class="play" data-say="${esc(s)}">🔊</button><button class="play slow" data-say="${esc(s)}" data-rate="0.6" title="Más lento">🐢</button><b class="say-t">${esc(s)}</b><button class="btn sm mic" data-mic>🎙️ Decirlo</button><button class="btn sm ghost" data-self>Lo dije bien</button><span class="dr-fb"></span></div>`).join('')}<div class="dr-score"></div></div>`;
   return '';
 }
 function drillDone(key) { const d = DR[key]; const n = d.type === 'match' ? d.pairs.length : d.type === 'order' ? 1 : d.items.length; return Object.keys(d.res).length >= n; }
@@ -800,7 +861,7 @@ function sceneBody(L, s, d, st) {
     h += `<p class="lead">${esc(s.intro)}</p>`;
     if (s.groups) h += `<div class="groups">${s.groups.map(([snd, letters]) => `<div class="grp"><div class="grp-s">${esc(snd)}</div><div class="tiles">${letters.split('').map(c => `<button class="tile" data-say="${c}" data-rate="0.8">${c}</button>`).join('')}</div></div>`).join('')}</div>`;
     if (s.pairs) h += `<div class="pairs">${s.pairs.map(([a, b, letter]) => `<div class="pair"><span class="pair-l">${letter}</span><button class="wbtn" data-say="${a}">🔊 ${a}</button><button class="wbtn" data-say="${b}">🔊 ${b}</button></div>`).join('')}</div>`;
-    if (s.phrases) h += s.phrases.map(([cat, list]) => `<div class="phr-cat"><div class="phr-h">${esc(cat)}</div>${list.map(([en, es]) => `<div class="phr">${sayBtn(en.replace(/\s*\/\s*/g, '. '))}<b>${esc(en)}</b><span>${esc(es)}</span></div>`).join('')}</div>`).join('');
+    if (s.phrases) h += s.phrases.map(([cat, list]) => `<div class="phr-cat"><div class="phr-h">${esc(cat)}</div>${list.map(([en, es]) => `<div class="phr">${sayBtn(en.replace(/\s*\/\s*/g, ' '))}<b>${esc(en)}</b><span>${esc(es)}</span></div>`).join('')}</div>`).join('');
     if (s.tips) h += `<div class="tipbox">${s.tips.map(t => `<p>💡 ${esc(t)}</p>`).join('')}</div>`;
     (s.drills || []).forEach((dr, i) => { h += `<div class="sub-card">${drillHTML(k(i), normDrill(dr, d * 31 + i))}</div>`; });
     return h;
@@ -851,6 +912,7 @@ V.hoy = arg => {
   const hero = `<div class="hero glass">
     <div class="hero-txt"><p class="kicker">DÍA ${d} DE 90 · ${L.level} · ${L.units.map(unitName).join(' · ')}</p><h1>${esc(L.title)}</h1><p class="lead">${esc(L.mission)}</p>
       <div class="hero-meta"><span>⏱ ${sceneMins(L)} min</span><span>🎯 ${L.goals.length} objetivos</span><span>${st.passed ? '✅ Aprobado' : '🔓 En curso'}</span></div>
+      <div class="hero-acc"><small>Voz de la clase:</small>${accentToggle()}</div>
       <ul class="goals">${L.goals.map(g => `<li>${esc(g)}</li>`).join('')}</ul>
       ${cs !== 'done' && !st.finished ? `<button class="cta" data-scene="${cs}">${doneN ? '▶ Continuar donde lo dejaste' : '▶ Empezar la clase'}</button>` : ''}</div>
     <div class="hero-side">${ringSVG(pct)}<small>${doneN}/${order.length} actividades · faltan ~${left} min</small></div>${cube()}</div>
@@ -933,6 +995,57 @@ V.camino = () => {
       <div class="units">${units.map((u, i) => { const st = myIdx < lvlCurIdx || (myIdx === lvlCurIdx && i < idxCur) ? 'done' : (myIdx === lvlCurIdx && i === idxCur) ? 'cur' : 'lock'; return `<div class="unit ${st}" title="${esc(u[2] || '')}"><span>${st === 'done' ? '✓' : st === 'cur' ? '●' : '🔒'}</span><div><b>${u[0]} · ${esc(u[1])}</b>${u[2] ? `<small>${esc(u[2])}</small>` : ''}${i > 0 ? `<small class="pre">Requiere: ${units[i - 1][0]}</small>` : myIdx > 0 ? `<small class="pre">Requiere: prueba de nivel ${EM.pathLevels[myIdx - 1].id}</small>` : ''}</div></div>`; }).join('')}</div></div>`; }).join('')}</div>
   <div class="panel glass"><div class="panel-h"><h2>Tus primeros 90 días</h2><span class="small muted">Para quien empieza desde cero: A0 completo (días 1–24) y A1 (días 25–90). El programa completo hasta C1 Pro dura alrededor de 2 años a 75 min/día; es una estimación, no una promesa.</span></div>
     <div class="days90">${EM.path90.map(([dd, t, u, tag]) => { const done = PATH().l[dd]?.passed; const built = !!EM.lessons[dd]; return `<a class="d90 ${done ? 'done' : ''} ${dd === cur ? 'cur' : ''} ${dd > cur ? 'lock' : ''} ${tag ? 'tag-' + tag : ''}" href="#/hoy/${dd}"><b>${dd}</b><span>${esc(t)}</span><small>${u}${built ? '' : dd > cur ? '' : ' · en preparación'}</small></a>`; }).join('')}</div></div>`;
+};
+
+
+// ───────────── LABORATORIO DE PRONUNCIACIÓN ─────────────
+const myTakes = {};
+V.pronuncia = () => {
+  const L = EM.pronLab || [];
+  return `<div class="hero glass slim"><div class="hero-txt"><p class="kicker">PRONUNCIACIÓN NATIVA</p><h1>Laboratorio de pronunciación</h1>
+  <p class="lead">Escucha el modelo, repítelo, practícalo por partes y compáralo con tu voz. La voz es una grabación neuronal en inglés nativo: <b>Ava</b> (inglés americano) o <b>Sonia</b> (inglés británico).</p>${accentToggle()}</div></div>
+  <div class="card"><h3>Cómo practicar cada palabra</h3><p class="small">1) 🔊 Escucha. 2) 🐢 Escúchala lenta. 3) 🔁 Escúchala 3 veces y repite en voz alta en cada pausa. 4) Si es una frase, practícala <b>por partes</b>. 5) 🎙️ Dila y mira qué palabras entendió el reconocimiento de voz. 6) 🔴 Grábate y compara <b>modelo → tú</b>. El reconocimiento de voz usa el acento que elijas y solo funciona en Chrome o Edge.</p></div>
+  <div class="pl-grid">${L.map((it, i) => `<div class="pl-card glass" data-pl="${i}">
+    <div class="pl-top"><b class="pl-t">${esc(it.t)}</b><span class="pl-snd">${esc(it.snd)}</span></div>
+    <div class="pl-ipa"><span class="ipa-us">/${esc(it.ipa[0])}/ <small>EE. UU.</small></span><span class="ipa-gb">/${esc(it.ipa[1])}/ <small>R. Unido</small></span>${it.syl ? ` · <span class="pl-syl">${esc(it.syl)}</span>` : ''}</div>
+    <div class="pl-btns"><button class="btn sm" data-say="${esc(it.t)}">🔊 Escuchar</button><button class="btn sm" data-say="${esc(it.t)}" data-rate="0.6">🐢 Lento</button><button class="btn sm" data-rep="${i}">🔁 3 veces</button><button class="btn sm" data-cmp="${i}">↔ Comparar acentos</button></div>
+    ${it.segs ? `<div class="pl-segs"><small>Por partes:</small>${it.segs.map(g => `<button class="chip-b" data-say="${esc(g)}" data-rate="0.6">🐢 ${esc(g)}</button>`).join('')}<button class="chip-b" data-say="${esc(it.t)}">▶ Todo junto</button></div>` : ''}
+    <p class="pl-tip">💡 ${esc(it.tip)}</p>
+    <div class="pl-you"><button class="btn sm primary" data-plmic="${i}">🎙️ Dilo y compara</button><button class="btn sm" data-plrec="${i}">🔴 Grábate</button><button class="btn sm hide" data-plab="${i}">▶ Modelo → tú</button></div>
+    <div class="pl-out" aria-live="polite"></div></div>`).join('')}</div>
+  <details class="card"><summary><b>Diagnóstico de voz de este dispositivo</b></summary><div id="voiceDiag" class="small" style="margin-top:8px">Cargando…</div></details>`;
+};
+V.pronuncia_after = () => {
+  const L = EM.pronLab || [];
+  const card = i => $(`[data-pl="${i}"]`);
+  $$('[data-rep]').forEach(b => b.onclick = () => { const t = L[+b.dataset.rep].t; speakChain([{ t }, { t }, { t }], 1600); });
+  $$('[data-cmp]').forEach(b => b.onclick = () => { const t = L[+b.dataset.cmp].t; speakChain([{ t, acc: 'us' }, { t, acc: 'gb' }], 900); toast('Primero americano (EE. UU.), después británico (R. Unido)'); });
+  $$('[data-plmic]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.plmic, it = L[i], out = card(i).querySelector('.pl-out');
+    out.innerHTML = '<span class="muted">Escuchando… habla ahora</span>'; b.classList.add('rec');
+    listenOnce((said, err, alts) => {
+      b.classList.remove('rec');
+      if (err) return out.innerHTML = `<span class="muted">${esc(err)}</span>`;
+      const tgt = it.t, best = (alts && alts.length ? alts : [said]).reduce((a, x) => wordScore(tgt, x) > wordScore(tgt, a) ? x : a);
+      const heard = norm(best).split(' '), sc = Math.round(wordScore(tgt, best) * 100);
+      const words = tgt.split(/\s+/).map(w => { const ok = heard.includes(norm(w)) || (norm(w) === 'thirteen' && heard.includes('13')) || (norm(w) === 'thirty' && heard.includes('30')); return `<span class="${ok ? 'w-ok' : 'w-ko'}">${esc(w)}</span>`; }).join(' ');
+      out.innerHTML = `<div class="pl-res"><span class="score-pill ${sc >= 80 ? 'good' : sc >= 50 ? 'mid' : 'low'}">${sc} %</span> Entendí: «${esc(best)}»</div><div class="pl-words">${words}</div><p class="small muted">${sc >= 80 ? '¡Muy bien! Un oyente nativo te entendería.' : 'Las palabras en rojo no se reconocieron: escucha el modelo lento, revisa el consejo 💡 y vuelve a intentarlo.'} El reconocimiento mide si se te entiende; no evalúa tu acento ni la entonación.</p>`;
+    });
+  });
+  $$('[data-plrec]').forEach(b => b.onclick = async () => {
+    const i = +b.dataset.plrec, c = card(i), out = c.querySelector('.pl-out');
+    if (b._mr) { b._mr.stop(); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); const mr = new MediaRecorder(stream), ch = [];
+      mr.ondataavailable = e => ch.push(e.data);
+      mr.onstop = () => { stream.getTracks().forEach(t => t.stop()); b._mr = null; b.textContent = '🔴 Grabarme otra vez'; b.classList.remove('rec'); if (myTakes[i]) URL.revokeObjectURL(myTakes[i]); myTakes[i] = URL.createObjectURL(new Blob(ch, { type: mr.mimeType })); c.querySelector('[data-plab]').classList.remove('hide'); out.innerHTML = '<span class="small">Grabado. Pulsa <b>▶ Modelo → tú</b> para oír el modelo y justo después tu voz. ¿Suenan igual las vocales, el golpe de voz y la entonación?</span>'; };
+      mr.start(); b._mr = mr; b.textContent = '⏹ Parar'; b.classList.add('rec'); out.innerHTML = '<span class="muted">Grabando… di la frase y pulsa Parar</span>';
+      setTimeout(() => { if (b._mr === mr) mr.stop(); }, 8000);
+    } catch (e) { out.innerHTML = '<span class="muted">No se pudo usar el micrófono: ' + esc(e.message) + '</span>'; }
+  });
+  $$('[data-plab]').forEach(b => b.onclick = () => { const i = +b.dataset.plab; if (myTakes[i]) speakChain([{ t: L[i].t }, { url: myTakes[i] }], 700); });
+  const diag = () => { const v = 'speechSynthesis' in window ? speechSynthesis.getVoices() : []; const en = v.filter(x => /^en[-_]/i.test(x.lang)); $('#voiceDiag') && ($('#voiceDiag').innerHTML = `<p><b>Motor que usa la app:</b> audio grabado con voz neuronal inglesa (Microsoft Edge TTS, ${ACC() === 'gb' ? 'en-GB-SoniaNeural' : 'en-US-AvaNeural'}). No depende de las voces de tu dispositivo.</p><p><b>Voces del navegador (solo respaldo):</b> ${v.length ? v.map(x => esc(x.lang + ' · ' + x.name)).join('<br>') : 'ninguna'}</p><p>${en.length ? '✅ Tu navegador tiene voz inglesa para el respaldo.' : '⚠️ Tu navegador no tiene ninguna voz inglesa. Antes, la app leía el inglés con una de estas voces en español: esa era la causa de la mala pronunciación. Ahora nunca las usa para inglés.'}</p><p><b>Reconocimiento de voz:</b> ${(window.SpeechRecognition || window.webkitSpeechRecognition) ? 'disponible, configurado en ' + (ACC() === 'gb' ? 'en-GB' : 'en-US') : 'no disponible en este navegador (usa Chrome o Edge)'}.</p>`); };
+  diag(); if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = diag;
 };
 
 // ───────────── 5. CALENDARIO ─────────────

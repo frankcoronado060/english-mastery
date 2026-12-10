@@ -83,7 +83,7 @@ EM.lessons[1] = {
   { id: 'alpha-groups', kind: 'teach', icon: '🔤', title: 'El alfabeto en 7 sonidos', mins: 10, skill: 'Pronunciación',
     intro: 'Truco de profesor: las 26 letras se agrupan en solo 7 sonidos. Toca cada letra para escucharla y repítela.',
     groups: [['/eɪ/ como "ei"', 'AHJK'], ['/iː/ como "i" larga', 'BCDEGPTV'], ['/e/ como "e" + consonante', 'FLMNSXZ'], ['/aɪ/ como "ai"', 'IY'], ['/oʊ/ como "ou"', 'O'], ['/uː/ como "iu"', 'QUW'], ['/ɑːr/ como "ar"', 'R']],
-    tips: ['Z: la voz de tu navegador probablemente dice "zee" (americano). En Reino Unido es "zed".', 'W se dice "double u" (doble u). H se dice "eich". Y se dice "uai".', 'Trampas para hispanohablantes: A ("ei"), E ("i"), I ("ai"), G ("yi"), J ("yei").'],
+    tips: ['Z: en inglés americano se dice "zee" y en británico "zed". La voz de la app usa el acento que elijas arriba (americano o británico): escucha la Z con los dos.', 'W se dice "double u" (doble u). H se dice "eich". Y se dice "uai".', 'Trampas para hispanohablantes: A ("ei"), E ("i"), I ("ai"), G ("yi"), J ("yei").'],
     drills: [
      { type: 'listenPick', title: '¿Qué letra escuchas?', items: [['E', 'EIA'], ['I', 'EIY'], ['A', 'AEH'], ['G', 'GJZ'], ['J', 'JGY'], ['Y', 'YIW'], ['H', 'HAK'], ['R', 'RAU'], ['K', 'KQC'], ['V', 'VBP']] },
      { type: 'typeHear', title: 'Dictado deletreado: escucha las letras y escribe la palabra', items: [['C. A. T', 'cat'], ['D. O. G', 'dog'], ['N. A. M. E', 'name'], ['H. E. L. L. O', 'hello'], ['Y. E. S', 'yes'], ['J. O. B', 'job']] } ] },

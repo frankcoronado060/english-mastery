@@ -17,7 +17,7 @@ const link = (url, text, cls = '') => url ? `<a href="${esc(url)}" target="_blan
 const norm = s => String(s).toLowerCase().replace(/[’‘`]/g, "'").replace(/[.,!?;:"()]/g, ' ').replace(/\s+/g, ' ').trim();
 
 // ───────────── Estado ─────────────
-const blank = () => ({ v: 1, created: today(), days: {}, mastery: {}, sessions: [], vocab: [], errors: [], assess: [], recordings: [], drafts: {}, broken: {}, settings: { mode: 'normal' }, timer: null, gen: {}, adapt: { listen: 0, listenHist: [], conn: {}, fluency: [] } });
+const blank = () => ({ v: 1, created: today(), days: {}, mastery: {}, sessions: [], vocab: [], errors: [], assess: [], recordings: [], drafts: {}, broken: {}, settings: { mode: 'normal' }, timer: null, gen: {}, adapt: { listen: 0, listenHist: [], conn: {}, fluency: [] }, path: { l: {} } });
 let S;
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { S = blank(); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar: ' + e.message); } };
@@ -192,23 +192,20 @@ function addCard(front, meaning, extra = {}) {
 
 // ───────────── Navegación ─────────────
 const NAV = [
-  ['dashboard', 'Inicio'], ['today', 'Ruta de hoy ▶'], ['calendar', 'Plan de 90 días'], ['level', 'Mi nivel'], ['curriculum', 'Currículo A0–C2'], ['lesson', 'Clase (vista completa)'],
-  ['sep', 'Bibliotecas'], ['mentors', 'Mentores'], ['youtube', 'Biblioteca YouTube'], ['music', 'Music Immersion'], ['podcasts', 'Podcasts y libros'], ['screen', 'Películas y series'], ['immersion', 'Inmersión total'],
-  ['sep', 'Entrenamiento'], ['listening', 'Listening'], ['speaking', 'Speaking'], ['pronunciation', 'Pronunciation'], ['vocabulary', 'Vocabulary'], ['reading', 'Reading'], ['writing', 'Writing'], ['professional', 'Inglés profesional'],
-  ['sep', 'Medición'], ['assess', 'Evaluaciones'], ['stats', 'Estadísticas'], ['errors', 'Registro de errores'], ['progress', 'Mi progreso'],
+  ['hoy', 'Hoy', '☀️'], ['camino', 'Mi camino', '🗺️'], ['vocabulary', 'Repaso', '🗂'], ['assess', 'Evaluaciones', '🎯'], ['progress', 'Mi progreso', '📈'],
 ];
 function renderNav(active) {
   let n = 0;
-  $('#navLinks').innerHTML = NAV.map(([id, name]) => id === 'sep' ? `<div class="sep">${name}</div>` : `<a href="#/${id}" class="${id === active ? 'active' : ''}"><span class="num">${++n}</span>${name}</a>`).join('');
+  $('#navLinks').innerHTML = NAV.map(([id, name, ic]) => `<a href="#/${id}" class="${id === active ? 'active' : ''}"><span class="num">${ic}</span>${name}${id === 'vocabulary' && dueCards().length ? `<em class="badge">${dueCards().length}</em>` : ''}</a>`).join('') + `<div class="nav-foot"><div class="streak">🔥 ${streak()} <small>días seguidos</small></div></div>`;
 }
 $('#navToggle').onclick = () => $('#navLinks').classList.toggle('open');
 
 const V = {}; // vistas
 function route() {
-  const [, view = 'dashboard', arg] = location.hash.split('/');
+  const [, view = 'hoy', arg] = location.hash.split('/');
   renderNav(view);
   $('#navLinks').classList.remove('open');
-  const fn = V[view] || V.dashboard;
+  const fn = V[view] || V.hoy;
   $('#main').innerHTML = fn(arg) || '';
   (V[view + '_after'] || (() => {}))(arg);
   wireRecorders($('#main'));
@@ -713,6 +710,231 @@ function useBadge(keys, fuzzy) {
 }
 const useLegend = '<p class="small"><span class="pill warn">📌 Asignado</span> lo usarás en una clase de tu ruta · <span class="pill ok">✔ Usado</span> ya lo usaste · <span class="pill gray">○ Complementario opcional</span> extra para tu tiempo libre. La biblioteca es el repositorio; <a href="#/today">la ruta diaria</a> es donde se usan los recursos.</p>';
 
+// ───────────── HOY: EXPERIENCIA DIARIA INMERSIVA (Camino A0 → C1 Pro) ─────────────
+const PATH = () => (S.path ||= { l: {} });
+const pState = d => PATH().l[d] || { sc: {} };
+const pKeep = (d, st) => { st.started ||= today(); PATH().l[d] = st; save(); };
+const pathDay = () => { let d = 1; while (PATH().l[d] && PATH().l[d].passed) d++; return d; };
+const ytUrl = id => `https://www.youtube.com/watch?v=${id}`;
+const pathInfo = d => EM.path90.find(x => x[0] === d) || null;
+const unitName = id => { for (const L of EM.pathLevels) { const u = L.units.find(x => x[0] === id); if (u) return u[1]; } return id; };
+const sceneMins = L => L.scenes.reduce((a, s) => a + s.mins, 0) + 5;
+const curScene = {};
+const DR = {}; // modelos de ejercicios en pantalla
+
+function shuffleSeed(arr, seed) { const a = arr.map((v, i) => [v, i]); let s = seed || 7; for (let i = a.length - 1; i > 0; i--) { s = (s * 9301 + 49297) % 233280; const j = Math.floor(s / 233280 * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// Normaliza los ejercicios a {type, items:[{say?, q?, opts?, ans}]}
+function normDrill(dr, seed) {
+  if (dr.type === 'listenPick') return { ...dr, items: dr.items.map((it, i) => { if (it.opts) return it; const [say, o] = it; const opts = o.includes('|') ? o.split('|') : o.split(''); const correct = o.includes('|') ? opts[0] : say; const sh = shuffleSeed(opts, seed + i).map(x => x[0]); return { say, opts: sh, ans: sh.indexOf(correct) }; }) };
+  if (dr.type === 'replyPick') return { ...dr, items: dr.items.map((it, i) => { if (it.opts) return it; const sh = shuffleSeed(it[1], seed + i); return { say: it[0], opts: sh.map(x => x[0]), ans: sh.findIndex(x => x[1] === it[2]) }; }) };
+  if (dr.type === 'typeHear') return { ...dr, items: dr.items.map(it => it.say ? it : { say: it[0], ans: [it[1]] }) };
+  return dr;
+}
+function drillHTML(key, dr) {
+  DR[key] = { ...dr, res: {} };
+  const t = dr.title ? `<div class="dr-t">${esc(dr.title)}</div>` : '';
+  if (dr.type === 'listenPick' || dr.type === 'replyPick' || dr.type === 'mc')
+    return `<div class="drill" data-dk="${key}">${t}${dr.items.map((it, i) => `<div class="dr-row" data-i="${i}">${it.say ? `<button class="play" data-say="${esc(it.say)}" data-rate="${dr.type === 'listenPick' ? 0.8 : 0.9}" aria-label="Escuchar">🔊</button>` : ''}${it.q ? `<span class="dr-q">${esc(it.q)}</span>` : ''}<div class="dr-opts">${it.opts.map((o, j) => `<button class="opt" data-pick="${j}">${esc(o)}</button>`).join('')}</div></div>`).join('')}<div class="dr-score"></div></div>`;
+  if (dr.type === 'typeHear')
+    return `<div class="drill" data-dk="${key}">${t}${dr.items.map((it, i) => `<div class="dr-row" data-i="${i}"><button class="play" data-say="${esc(it.say)}" data-rate="0.75">🔊</button><button class="play slow" data-say="${esc(it.say)}" data-rate="0.5" title="Más lento">🐢</button><input type="text" class="dr-in" autocomplete="off" autocapitalize="off" placeholder="Escribe aquí"><button class="btn sm" data-type-ok>✔</button><span class="dr-fb"></span></div>`).join('')}<div class="dr-score"></div></div>`;
+  if (dr.type === 'match') {
+    const right = shuffleSeed(dr.pairs.map(p => p[1]), 11);
+    return `<div class="drill" data-dk="${key}">${t}<div class="match"><div>${dr.pairs.map((p, i) => `<button class="mt l" data-ml="${i}">${esc(p[0])}</button>`).join('')}</div><div>${right.map(([txt, i]) => `<button class="mt r" data-mr="${i}">${esc(txt)}</button>`).join('')}</div></div><div class="dr-score"></div></div>`;
+  }
+  if (dr.type === 'order') {
+    const sh = shuffleSeed(dr.lines, 5);
+    return `<div class="drill" data-dk="${key}">${t}<p class="small muted">Toca las frases en el orden correcto.</p><ol class="ord-out"></ol><div class="ord-in">${sh.map(([l, i]) => `<button class="chip-b" data-ord="${i}">${esc(l)}</button>`).join('')}</div><button class="btn sm" data-ord-reset>↺ Reiniciar</button><div class="dr-score"></div></div>`;
+  }
+  if (dr.type === 'say')
+    return `<div class="drill" data-dk="${key}">${t}${dr.items.map((s, i) => `<div class="dr-row" data-i="${i}"><button class="play" data-say="${esc(s)}">🔊</button><b class="say-t">${esc(s)}</b><button class="btn sm mic" data-mic>🎙️ Decirlo</button><button class="btn sm ghost" data-self>Lo dije bien</button><span class="dr-fb"></span></div>`).join('')}<div class="dr-score"></div></div>`;
+  return '';
+}
+function drillDone(key) { const d = DR[key]; const n = d.type === 'match' ? d.pairs.length : d.type === 'order' ? 1 : d.items.length; return Object.keys(d.res).length >= n; }
+function drillScore(key) { const d = DR[key]; const v = Object.values(d.res); if (d.type === 'match') return Math.round(d.pairs.length / (d.pairs.length + (d.miss || 0)) * 100); return v.length ? Math.round(v.filter(Boolean).length / v.length * 100) : 0; }
+function drillFinish(key) {
+  const box = $(`[data-dk="${key}"]`); if (!box || !drillDone(key)) return;
+  const sc = drillScore(key); box.querySelector('.dr-score').innerHTML = `<span class="score-pill ${sc >= 80 ? 'good' : sc >= 60 ? 'mid' : 'low'}">${sc >= 80 ? '🌟' : sc >= 60 ? '👍' : '💪'} ${sc} %</span>`;
+  box.classList.add('complete'); onDrillComplete(key, sc);
+}
+let onDrillComplete = () => {};
+function wireDrills(root) {
+  root.onclick = e => {
+    const el = e.target.closest('button'); if (!el) return;
+    const box = el.closest('[data-dk]'); if (!box) return; const key = box.dataset.dk, d = DR[key];
+    if (el.dataset.pick != null) { const row = el.closest('.dr-row'), i = +row.dataset.i; if (i in d.res) return; const it = d.items[i], ok = +el.dataset.pick === it.ans; d.res[i] = ok; row.querySelectorAll('.opt').forEach((b, j) => { b.disabled = true; if (j === it.ans) b.classList.add('right'); else if (b === el) b.classList.add('wrong'); }); row.classList.add(ok ? 'ok' : 'ko'); if (!ok) (d.errs ||= []).push({ q: it.say || it.q, your: it.opts[+el.dataset.pick], right: it.opts[it.ans] }); drillFinish(key); return; }
+    if (el.dataset.typeOk != null) { const row = el.closest('.dr-row'), i = +row.dataset.i; if (i in d.res) return; const inp = row.querySelector('input'); if (!inp.value.trim()) return toast('Escribe tu respuesta'); const it = d.items[i]; const v = norm(inp.value).replace(/\s/g, ''); const ok = it.ans.some(a => norm(a).replace(/\s/g, '') === v); d.res[i] = ok; inp.disabled = true; el.disabled = true; row.classList.add(ok ? 'ok' : 'ko'); row.querySelector('.dr-fb').innerHTML = ok ? '✔' : `✘ <b>${esc(it.ans[0])}</b>`; if (!ok) (d.errs ||= []).push({ q: it.say, your: inp.value, right: it.ans[0] }); drillFinish(key); return; }
+    if (el.dataset.ml != null) { box.querySelectorAll('.mt.l').forEach(b => b.classList.remove('sel')); if (!el.classList.contains('done')) { el.classList.add('sel'); d.sel = +el.dataset.ml; } return; }
+    if (el.dataset.mr != null) { if (d.sel == null || el.classList.contains('done')) return; const l = box.querySelector(`[data-ml="${d.sel}"]`); if (+el.dataset.mr === d.sel) { l.classList.add('done'); el.classList.add('done'); l.classList.remove('sel'); d.res[d.sel] = true; d.sel = null; drillFinish(key); } else { d.miss = (d.miss || 0) + 1; el.classList.add('shake'); setTimeout(() => el.classList.remove('shake'), 400); } return; }
+    if (el.dataset.ord != null) { (d.seq ||= []).push(+el.dataset.ord); el.disabled = true; box.querySelector('.ord-out').insertAdjacentHTML('beforeend', `<li>${esc(d.lines[+el.dataset.ord])}</li>`); if (d.seq.length === d.lines.length) { const ok = d.seq.every((v, i) => v === i); d.res[0] = ok; box.querySelector('.ord-out').classList.add(ok ? 'ok' : 'ko'); if (!ok) { box.querySelector('.ord-out').insertAdjacentHTML('afterend', `<div class="small fb-bad">Orden correcto: ${d.lines.map((l, i) => `${i + 1}. ${esc(l)}`).join(' · ')}</div>`); (d.errs ||= []).push({ q: 'Ordenar la conversación', your: '—', right: d.lines.join(' / ') }); } drillFinish(key); } return; }
+    if (el.dataset.ordReset != null) { if (0 in d.res) return; d.seq = []; box.querySelector('.ord-out').innerHTML = ''; box.querySelectorAll('[data-ord]').forEach(b => b.disabled = false); return; }
+    if (el.dataset.mic != null) { const row = el.closest('.dr-row'), i = +row.dataset.i; const fb = row.querySelector('.dr-fb'); fb.textContent = 'Escuchando… habla ahora'; el.classList.add('rec'); listenOnce((said, err) => { el.classList.remove('rec'); if (err) { fb.textContent = 'Micrófono no disponible aquí: dilo en voz alta y pulsa "Lo dije bien".'; return; } const sc = wordScore(d.items[i], said); const ok = sc >= 0.7; fb.innerHTML = `${ok ? '✔' : '↻'} Te entendí: "<i>${esc(said)}</i>" (${Math.round(sc * 100)} %)${ok ? '' : ' — inténtalo otra vez'}`; if (ok || i in d.res) { d.res[i] = d.res[i] || ok; row.classList.add('ok'); drillFinish(key); } }); return; }
+    if (el.dataset.self != null) { const row = el.closest('.dr-row'), i = +row.dataset.i; if (!(i in d.res)) { d.res[i] = true; row.classList.add('ok'); row.querySelector('.dr-fb').textContent = '✔ Autoevaluado'; drillFinish(key); } return; }
+  };
+}
+const playerHTML = (vid, title) => `<div class="player" data-vid="${vid}"><img src="https://i.ytimg.com/vi/${vid}/hqdefault.jpg" alt="" loading="lazy"><button class="playbig" aria-label="Reproducir ${esc(title)}">▶</button><div class="player-cap">${esc(title)}</div></div><div class="small muted" style="margin-top:6px">¿No se reproduce aquí? ${link(ytUrl(vid), 'Ábrelo en YouTube')}</div>`;
+const sayBtn = s => `<button class="play mini" data-say="${esc(s)}" aria-label="Escuchar">🔊</button>`;
+const mcCheck = (key, arr) => drillHTML(key, { type: 'mc', title: 'Comprueba que entendiste', items: arr.map(([q, opts, ans]) => ({ q, opts, ans })) });
+
+function sceneBody(L, s, d, st) {
+  const k = (i) => `${d}:${s.id}:${i}`; let h = '';
+  if (s.kind === 'video' || s.kind === 'song') {
+    h += `<div class="media-grid"><div>${playerHTML(s.vid, s.vtitle || s.title)}</div><div class="guide">
+      <div class="g-item"><span>🎯</span><div><b>Qué ver</b><p>${esc(s.vtitle || s.title)} — <span class="muted">${esc(s.channel || s.artist)}</span></p></div></div>
+      <div class="g-item"><span>💡</span><div><b>Por qué</b><p>${esc(s.why)}</p></div></div>
+      ${s.attention ? `<div class="g-item"><span>👀</span><div><b>Presta atención a</b><ul>${s.attention.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div></div>` : ''}
+      ${s.steps ? `<div class="g-item"><span>🎧</span><div><b>Cómo escucharla</b><ol>${s.steps.map(a => `<li>${esc(a)}</li>`).join('')}</ol></div></div>` : ''}
+      ${s.subs ? `<div class="g-item"><span>💬</span><div><b>Subtítulos</b><p>${esc(s.subs)}</p></div></div>` : ''}
+    </div></div>`;
+    if (s.words) h += `<div class="sub-card"><b>📝 Palabras nuevas</b><div class="wordchips">${s.words.map(([en, es]) => `<span class="wchip">${sayBtn(en)}<b>${esc(en)}</b><small>${esc(es)}</small></span>`).join('')}</div></div>`;
+    if (s.repeat) h += `<div class="sub-card"><b>🔁 Repite en voz alta</b><p>${esc(s.repeat)}</p></div>`;
+    if (s.table) h += `<div class="sub-card"><b>🔢 Los números del 0 al 20</b><div class="numgrid">${['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'].map((w, i) => `<button class="numtile" data-say="${w}"><b>${i}</b><small>${w}</small></button>`).join('')}</div></div>`;
+    if (s.opposites) h += `<div class="sub-card"><b>🎵 Marca los opuestos que oyes</b><div class="wordchips">${s.opposites.map(([a, b, es], i) => `<label class="wchip check-chip"><input type="checkbox" data-opp="${i}"> ${sayBtn(a + ', ' + b)}<b>${esc(a)} ↔ ${esc(b)}</b><small>${esc(es)}</small></label>`).join('')}</div>${s.note ? `<p class="small muted">${esc(s.note)} ${link('https://www.lyricstraining.com/', 'LyricsTraining')}</p>` : ''}</div>`;
+    if (s.checklist) h += `<div class="sub-card"><b>✅ Frases que escuchaste</b><div class="wordchips">${s.checklist.map((c, i) => `<label class="wchip check-chip"><input type="checkbox" data-cl="${i}" ${st.sc[s.id]?.cl?.includes(i) ? 'checked' : ''}> <b>${esc(c)}</b></label>`).join('')}</div><p class="small muted">${esc(s.checklistNote || '')}</p></div>`;
+    (s.drills || []).forEach((dr, i) => { h += `<div class="sub-card">${drillHTML(k(i), normDrill(dr, d * 31 + i))}</div>`; });
+    if (s.check) h += `<div class="sub-card">${mcCheck(k('c'), s.check)}</div>`;
+    if (s.rate) h += `<div class="sub-card"><b>📊 ¿Cuánto entendiste en la 1.ª escucha, sin subtítulos?</b><div class="rate-row">${[[20, 'Casi nada'], [45, 'Algunas palabras'], [70, 'La idea general'], [90, 'Casi todo']].map(([v, t]) => `<label class="ratebtn"><input type="radio" name="rate-${s.id}" value="${v}" ${st.sc[s.id]?.rate === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div><p class="small muted">Si entendiste poco, ¡es normal el primer día! Escúchalo otra vez esta noche como inmersión pasiva.</p></div>`;
+    if (s.alt) h += `<details class="bonus"><summary>⭐ ${esc(s.alt.label)}</summary><div class="media-grid"><div>${playerHTML(s.alt.vid, s.alt.label)}</div><p class="small">${esc(s.alt.note)}</p></div></details>`;
+    return h;
+  }
+  if (s.kind === 'teach') {
+    h += `<p class="lead">${esc(s.intro)}</p>`;
+    if (s.groups) h += `<div class="groups">${s.groups.map(([snd, letters]) => `<div class="grp"><div class="grp-s">${esc(snd)}</div><div class="tiles">${letters.split('').map(c => `<button class="tile" data-say="${c}" data-rate="0.8">${c}</button>`).join('')}</div></div>`).join('')}</div>`;
+    if (s.pairs) h += `<div class="pairs">${s.pairs.map(([a, b, letter]) => `<div class="pair"><span class="pair-l">${letter}</span><button class="wbtn" data-say="${a}">🔊 ${a}</button><button class="wbtn" data-say="${b}">🔊 ${b}</button></div>`).join('')}</div>`;
+    if (s.phrases) h += s.phrases.map(([cat, list]) => `<div class="phr-cat"><div class="phr-h">${esc(cat)}</div>${list.map(([en, es]) => `<div class="phr">${sayBtn(en.replace(/\s*\/\s*/g, '. '))}<b>${esc(en)}</b><span>${esc(es)}</span></div>`).join('')}</div>`).join('');
+    if (s.tips) h += `<div class="tipbox">${s.tips.map(t => `<p>💡 ${esc(t)}</p>`).join('')}</div>`;
+    (s.drills || []).forEach((dr, i) => { h += `<div class="sub-card">${drillHTML(k(i), normDrill(dr, d * 31 + i))}</div>`; });
+    return h;
+  }
+  if (s.kind === 'speak') {
+    h += `<p class="lead">${esc(s.intro)}</p><div class="sub-card">${drillHTML(k(0), { type: 'say', title: 'Paso 1 · Di cada frase (el micrófono te escucha)', items: s.say })}<p class="small muted">Funciona mejor en Chrome o Edge. Si tu navegador no tiene reconocimiento de voz, dila en voz alta y pulsa "Lo dije bien".</p></div>`;
+    if (s.spellName) h += `<div class="sub-card"><b>Paso 2 · Deletrea tu nombre</b><div class="row" style="margin-top:8px"><input type="text" id="myName" placeholder="Tu nombre" style="max-width:220px" value="${esc(S.settings.name || '')}"><button class="btn" id="spellIt">🔊 Escuchar deletreado</button></div><div id="spellOut" class="spell-out"></div><p class="small muted">Escucha cómo se deletrea y repítelo 3 veces. Después, deletréalo sin ayuda.</p></div>`;
+    h += `<div class="sub-card"><b>Paso 3 · Graba tu presentación (30–40 segundos)</b><ol class="tpl">${s.template.map(t => `<li>${esc(t)}</li>`).join('')}</ol>${recorderHTML('hoy-' + d, 'Presentación día ' + d)}<p class="small muted">Escúchate: ¿se entienden las letras? ¿Dijiste "Nice to meet you" con naturalidad?</p></div>`;
+    h += `<div class="sub-card"><b>Paso 4 · Conversación con IA (opcional, 5 min)</b><p class="small">Copia este mensaje y pégalo en ChatGPT, Claude o Gemini. La IA te hablará muy simple y te corregirá solo al final, cuando escribas END.</p><pre class="prompt" id="aiP">${esc(s.ai)}</pre><button class="btn" data-copy="#aiP">📋 Copiar mensaje</button></div>`;
+    return h;
+  }
+  return h;
+}
+function sceneComplete(L, s, d, st) {
+  const keys = Object.keys(DR).filter(x => x.startsWith(`${d}:${s.id}:`));
+  const pend = keys.filter(x => !drillDone(x));
+  if (pend.length) return `Te falta terminar ${pend.length === 1 ? 'un ejercicio' : pend.length + ' ejercicios'} de esta escena.`;
+  if (s.rate && !$(`input[name="rate-${s.id}"]:checked`)) return 'Indica cuánto entendiste.';
+  return null;
+}
+function evalHTML(L, d) {
+  const items = L.eval.items.map(it => ({ ...it }));
+  const groups = { listenPick: [], replyPick: [], typeHear: [], mc: [] };
+  items.forEach(it => groups[it.type].push(it.type === 'typeHear' ? { say: it.say, ans: it.ans } : it));
+  return `<p class="lead">10 preguntas sobre todo lo de hoy, sin mirar apuntes. Necesitas <b>${L.eval.pass} %</b> para desbloquear el día ${d + 1}. Si no llegas, repasa y vuelve a intentarlo: así sabemos que lo aprendiste de verdad.</p>
+    ${groups.listenPick.length ? `<div class="sub-card">${drillHTML(`${d}:eval:0`, { type: 'listenPick', title: 'Escucha y elige', items: groups.listenPick })}</div>` : ''}
+    ${groups.typeHear.length ? `<div class="sub-card">${drillHTML(`${d}:eval:1`, { type: 'typeHear', title: 'Escucha y escribe', items: groups.typeHear })}</div>` : ''}
+    ${groups.replyPick.length ? `<div class="sub-card">${drillHTML(`${d}:eval:2`, { type: 'replyPick', title: 'Escucha y responde', items: groups.replyPick })}</div>` : ''}
+    ${groups.mc.length ? `<div class="sub-card">${drillHTML(`${d}:eval:3`, { type: 'mc', title: 'Situaciones', items: groups.mc })}</div>` : ''}
+    <div id="evalOut"></div>`;
+}
+function ringSVG(pct, size = 120) { const r = size / 2 - 9, c = 2 * Math.PI * r; return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><defs><linearGradient id="rg" x1="0" x2="1"><stop offset="0" stop-color="#5eead4"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="ring-bg"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="ring-fg" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct / 100)}"/><text x="50%" y="50%" dominant-baseline="central" text-anchor="middle">${pct}%</text></svg>`; }
+function cube() { return `<div class="scene3d" aria-hidden="true"><div class="cube"><span class="f1">A</span><span class="f2">B</span><span class="f3">C</span><span class="f4">Hi</span><span class="f5">1</span><span class="f6">♪</span></div><i class="orb o1"></i><i class="orb o2"></i><i class="orb o3"></i></div>`; }
+
+V.hoy = arg => {
+  const cur = pathDay(), d = +arg || cur, L = EM.lessons[d], info = pathInfo(d);
+  if (d > cur) return `<div class="hero glass"><div><p class="kicker">DÍA ${d}</p><h1>🔒 ${esc(info ? info[1] : 'Día ' + d)}</h1><p class="lead">Este día se desbloquea cuando apruebes el día ${d - 1}. Cada día se construye sobre el anterior.</p><a class="cta" href="#/hoy/${cur}">Ir a mi día actual (día ${cur}) →</a></div></div>`;
+  if (!L) return `<div class="hero glass"><div class="hero-txt"><p class="kicker">DÍA ${d} · ${info ? info[2] : ''}</p><h1>${esc(info ? info[1] : 'Día ' + d)}</h1><p class="lead">Esta clase se está preparando y verificando (videos reales, canción, ejercicios). Mientras tanto, no pierdas el ritmo:</p>
+    <div class="quick"><a class="qcard" href="#/vocabulary"><span>🗂</span><b>Repasa tus tarjetas</b><small>${dueCards().length} pendientes</small></a><a class="qcard" href="#/hoy/${d - 1}"><span>🔁</span><b>Repite el día ${d - 1}</b><small>Sube tu nota y fija lo aprendido</small></a><a class="qcard" href="#/camino"><span>🗺️</span><b>Mira tu camino</b><small>Qué viene después</small></a></div></div>${cube()}</div>`;
+  const st = pState(d), sc = st.sc || {};
+  const order = [...L.scenes.map(s => s.id), 'eval'];
+  const doneN = order.filter(id => id === 'eval' ? st.passed : sc[id]?.done).length;
+  const pct = Math.round(doneN / order.length * 100);
+  const left = L.scenes.filter(s => !sc[s.id]?.done).reduce((a, s) => a + s.mins, 0) + (st.passed ? 0 : 5);
+  if (curScene[d] == null) curScene[d] = order.find(id => id === 'eval' ? !st.passed : !sc[id]?.done) || 'done';
+  const cs = curScene[d];
+  const timeline = `<div class="timeline">${order.map((id, i) => { const s = L.scenes.find(x => x.id === id); const done = id === 'eval' ? st.passed : sc[id]?.done; return `<button class="tl ${done ? 'done' : ''} ${id === cs ? 'cur' : ''}" data-scene="${id}"><span class="tl-i">${done ? '✓' : s ? s.icon : '🏁'}</span><span class="tl-t">${s ? esc(s.title.split(':')[0]) : 'Evaluación'}</span><small>${s ? s.mins : 5} min</small></button>`; }).join('')}<button class="tl ${cs === 'done' ? 'cur' : ''} ${st.finished ? 'done' : ''}" data-scene="done"><span class="tl-i">${st.finished ? '✓' : '🎉'}</span><span class="tl-t">Resumen</span><small>2 min</small></button></div>`;
+  const hero = `<div class="hero glass">
+    <div class="hero-txt"><p class="kicker">DÍA ${d} DE 90 · ${L.level} · ${L.units.map(unitName).join(' · ')}</p><h1>${esc(L.title)}</h1><p class="lead">${esc(L.mission)}</p>
+      <div class="hero-meta"><span>⏱ ${sceneMins(L)} min</span><span>🎯 ${L.goals.length} objetivos</span><span>${st.passed ? '✅ Aprobado' : '🔓 En curso'}</span></div>
+      <ul class="goals">${L.goals.map(g => `<li>${esc(g)}</li>`).join('')}</ul>
+      ${cs !== 'done' && !st.finished ? `<button class="cta" data-scene="${cs}">${doneN ? '▶ Continuar donde lo dejaste' : '▶ Empezar la clase'}</button>` : ''}</div>
+    <div class="hero-side">${ringSVG(pct)}<small>${doneN}/${order.length} actividades · faltan ~${left} min</small></div>${cube()}</div>
+    <div class="today-cards">
+      <div class="tc glass"><span class="tc-k">Tu mentor de hoy</span><b>${esc(L.mentor.name)}</b><small>${esc(L.mentor.accent)} · ${esc(L.mentor.style)}</small>${link(L.mentor.url, 'Su canal')}</div>
+      <div class="tc glass"><span class="tc-k">Tu canción de hoy</span><b>${esc(L.song.title)}</b><small>${esc(L.song.artist)}</small><button class="linkbtn" data-scene="song">Ir a la actividad musical →</button></div>
+      <div class="tc glass"><span class="tc-k">Tu reto final</span><b>Preséntate en inglés</b><small>${esc(L.finalLine)}</small></div>
+    </div>${timeline}`;
+  if (cs === 'done') return hero + `<div class="panel glass">${summaryHTML(L, d, st)}</div>`;
+  if (cs === 'eval') return hero + `<div class="panel glass"><div class="panel-h"><span class="pill">🏁 Evaluación corta · 5 min</span><h2>¿Lo aprendiste de verdad?</h2></div>${evalHTML(L, d)}</div>`;
+  const s = L.scenes.find(x => x.id === cs), idx = L.scenes.indexOf(s);
+  return hero + `<div class="panel glass scene-in"><div class="panel-h"><span class="pill">${s.icon} Actividad ${idx + 1} de ${L.scenes.length} · ${s.mins} min</span><h2>${esc(s.title)}</h2><span class="small muted">Competencia: ${esc(s.skill)}</span></div>
+    ${sceneBody(L, s, d, st)}
+    <div class="stepnav">${idx > 0 ? `<button class="btn" data-scene="${L.scenes[idx - 1].id}">← Anterior</button>` : '<span></span>'}<button class="cta sm" data-complete-scene="${s.id}">${sc[s.id]?.done ? 'Siguiente →' : 'Completar y seguir →'}</button></div></div>`;
+};
+function summaryHTML(L, d, st) {
+  const sc = st.sc || {}; const errs = (st.errs || []).slice(0, 10);
+  const rows = L.scenes.map(s => `<tr><td>${s.icon} ${esc(s.title)}</td><td>${sc[s.id]?.done ? (sc[s.id].score != null ? `<b>${sc[s.id].score} %</b>` : '✔') : '<span class="muted">pendiente</span>'}</td></tr>`).join('');
+  const weak = L.scenes.filter(s => sc[s.id]?.score != null && sc[s.id].score < 70);
+  return `<div class="sum-head">${st.passed ? '<div class="trophy">🏆</div>' : '<div class="trophy">📘</div>'}<div><h2>${st.passed ? `¡Día ${d} aprobado con ${st.evalScore} %!` : st.evalScore != null ? `Evaluación: ${st.evalScore} %. Necesitas ${L.eval.pass} %` : 'Resumen del día'}</h2><p class="lead">${st.passed ? 'Aprendiste de verdad: lo demostraste en la evaluación.' : 'Repasa lo que falló y vuelve a intentar la evaluación. No avanzamos sin dominar la base.'}</p></div></div>
+    <div class="grid g2"><div class="sub-card"><b>✅ Lo que ya sabes hacer</b><ul class="goals">${L.goals.map(g => `<li>${esc(g)}</li>`).join('')}</ul></div>
+      <div class="sub-card"><b>📊 Tus resultados</b><table>${rows}<tr><td>🏁 Evaluación</td><td>${st.evalScore != null ? `<b>${st.evalScore} %</b>` : '—'}</td></tr></table></div></div>
+    <div class="sub-card"><b>⚠️ Errores para repasar</b>${errs.length ? `<table>${errs.map(e => `<tr><td class="small">${esc(e.q)}</td><td class="small" style="color:var(--bad)">${esc(e.your)}</td><td class="small" style="color:var(--ok)">${esc(e.right)}</td></tr>`).join('')}</table>` : '<p class="muted">Sin errores. ¡Excelente!</p>'}</div>
+    <div class="sub-card"><b>🧭 Recomendaciones</b><ul>${weak.length ? weak.map(s => `<li>Repite "${esc(s.title)}" (sacaste ${sc[s.id].score} %).</li>`).join('') : '<li>Vas muy bien. Mañana sube un poco la dificultad.</li>'}<li>Esta noche: escucha "${esc(L.song.title)}" otra vez de fondo (inmersión pasiva).</li><li>Mañana empezarás repasando tus tarjetas de vocabulario de hoy.</li></ul>
+      <button class="btn" id="addVocabDay">🗂 Añadir las ${L.vocab.length} expresiones de hoy a mi repaso</button></div>
+    <div class="sub-card"><b>🌅 Mañana</b><p>${esc(L.tomorrow)}</p></div>
+    ${st.passed ? (st.finished ? `<a class="cta" href="#/hoy/${d + 1}">Ir al día ${d + 1} →</a>` : `<div class="row"><input type="number" id="dayMins" value="${sceneMins(L)}" style="width:90px"> min de estudio <button class="cta sm" id="finishDay">Terminar el día ${d} 🎉</button></div>`) : `<button class="cta sm" data-scene="eval" data-retry>↻ Repetir la evaluación</button>`}`;
+}
+V.hoy_after = arg => {
+  const cur = pathDay(), d = +arg || cur, L = EM.lessons[d];
+  if (!arg) history.replaceState(null, '', '#/hoy/' + d); // fija el día en la URL para no saltar al siguiente al aprobar
+  if (!L || d > cur) return;
+  const st = pState(d); st.sc ||= {};
+  const main = $('#main'); wireDrills(main);
+  $$('[data-scene]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); if (b.dataset.retry != null) { st.evalScore = null; st.passed = false; } curScene[d] = b.dataset.scene; route(); }));
+  $$('.player').forEach(p => p.onclick = () => { p.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${p.dataset.vid}?autoplay=1&cc_load_policy=1&cc_lang_pref=en&hl=es&rel=0" title="Video" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`; p.classList.add('on'); });
+  $$('[data-cl]').forEach(c => c.onchange = () => { const s = (st.sc[curScene[d]] ||= {}); s.cl = $$('[data-cl]:checked').map(x => +x.dataset.cl); pKeep(d, st); });
+  const sp = $('#spellIt'); if (sp) sp.onclick = () => { const n = $('#myName').value.trim(); if (!n) return toast('Escribe tu nombre'); S.settings.name = n; save(); const letters = n.toUpperCase().replace(/[^A-Z]/g, '').split(''); $('#spellOut').innerHTML = letters.map(c => `<button class="tile sm" data-say="${c}">${c}</button>`).join(''); $$('#spellOut [data-say]').forEach(b => b.onclick = () => speak(b.dataset.say, 0.8)); speak(letters.join('. '), 0.7); };
+  // evaluación
+  onDrillComplete = (key) => {
+    if (!key.startsWith(`${d}:eval:`)) return;
+    const ek = Object.keys(DR).filter(x => x.startsWith(`${d}:eval:`)); if (!ek.every(drillDone)) return;
+    let ok = 0, n = 0; ek.forEach(x => { const v = Object.values(DR[x].res); ok += v.filter(Boolean).length; n += v.length; (st.errs ||= []).unshift(...(DR[x].errs || [])); });
+    const score = Math.round(ok / n * 100); st.evalScore = score; st.passed = score >= L.eval.pass; (st.scores ||= []).push({ date: today(), score });
+    pKeep(d, st);
+    $('#evalOut').innerHTML = `<div class="result ${st.passed ? 'pass' : 'fail'}"><div class="big">${score} %</div><div>${st.passed ? `<b>¡Aprobado!</b> Desbloqueaste el día ${d + 1}.` : `<b>Aún no.</b> Necesitas ${L.eval.pass} %. Repasa las respuestas en rojo y vuelve a intentarlo.`}</div><button class="cta sm" data-go-sum>Ver mi resumen →</button></div>`;
+    if (st.passed) burst($('#evalOut'));
+    $('[data-go-sum]').onclick = () => { curScene[d] = 'done'; route(); };
+  };
+  const cs = $('[data-complete-scene]'); if (cs) cs.onclick = () => {
+    const s = L.scenes.find(x => x.id === cs.dataset.completeScene);
+    if (!st.sc[s.id]?.done) {
+      const why = sceneComplete(L, s, d, st); if (why) return toast(why);
+      const keys = Object.keys(DR).filter(x => x.startsWith(`${d}:${s.id}:`));
+      const scores = keys.map(drillScore); const errs = keys.flatMap(x => DR[x].errs || []);
+      st.sc[s.id] = { ...(st.sc[s.id] || {}), done: true, date: today(), score: scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null, rate: s.rate ? +$(`input[name="rate-${s.id}"]:checked`).value : undefined };
+      st.errs = [...errs, ...(st.errs || [])].slice(0, 30); pKeep(d, st); burst(cs);
+    }
+    const order = [...L.scenes.map(x => x.id), 'eval']; curScene[d] = order.slice(order.indexOf(s.id) + 1).find(id => id === 'eval' ? !st.passed : !st.sc[id]?.done) || 'eval';
+    setTimeout(route, 450);
+  };
+  const av = $('#addVocabDay'); if (av) av.onclick = () => { let n = 0; L.vocab.forEach(([f, m]) => { if (addCard(f, m, { context: 'Día ' + d, day: 'p' + d })) n++; }); save(); toast(n ? `${n} expresiones añadidas a tu repaso` : 'Ya estaban en tu repaso'); };
+  const fd = $('#finishDay'); if (fd) fd.onclick = () => { st.finished = true; st.finishedDate = today(); pKeep(d, st); logSession(+$('#dayMins').value || sceneMins(L), 'active', `Día ${d} (camino)`); L.vocab.forEach(([f, m]) => addCard(f, m, { context: 'Día ' + d, day: 'p' + d })); save(); toast('¡Día terminado! 🔥 Tu racha sigue'); burst(fd); setTimeout(route, 600); };
+};
+function burst(el) {
+  if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const r = el.getBoundingClientRect(), box = document.createElement('div'); box.className = 'burst'; box.style.left = (r.left + r.width / 2) + 'px'; box.style.top = (r.top + r.height / 2) + 'px';
+  for (let i = 0; i < 16; i++) { const p = document.createElement('i'); const a = i / 16 * Math.PI * 2; p.style.setProperty('--x', Math.cos(a) * (50 + Math.random() * 40) + 'px'); p.style.setProperty('--y', Math.sin(a) * (50 + Math.random() * 40) + 'px'); p.style.background = ['#5eead4', '#a78bfa', '#fcd34d', '#f9a8d4'][i % 4]; box.appendChild(p); }
+  document.body.appendChild(box); setTimeout(() => box.remove(), 900);
+}
+
+// ── MI CAMINO: mapa A0 → C1 Pro y los 90 días
+V.camino = () => {
+  const cur = pathDay();
+  const lvlOf = u => (EM.pathLevels.find(L => L.units.some(x => x[0] === u)) || {}).id;
+  const curUnit = (pathInfo(cur) || [])[2];
+  return `<div class="hero glass slim"><div class="hero-txt"><p class="kicker">MI CAMINO</p><h1>De cero absoluto a C1 Pro</h1><p class="lead">Cada nivel tiene unidades con objetivos, prerrequisitos y pruebas. Una unidad se desbloquea cuando dominas la anterior: completar no es lo mismo que dominar.</p></div>${cube()}</div>
+  <div class="levels">${EM.pathLevels.map(L => { const units = L.units; const idxCur = units.findIndex(u => u[0] === curUnit); const lvlCurIdx = EM.pathLevels.findIndex(x => x.id === lvlOf(curUnit)); const myIdx = EM.pathLevels.indexOf(L);
+    return `<div class="lvl glass" style="--c:${L.color}"><div class="lvl-h"><span class="lvl-badge">${L.id === 'PRO' ? 'PRO' : L.id}</span><div><b>${esc(L.name)}</b><small>${esc(L.hours)} · ${units.length} unidades</small></div></div>
+      <div class="units">${units.map((u, i) => { const st = myIdx < lvlCurIdx || (myIdx === lvlCurIdx && i < idxCur) ? 'done' : (myIdx === lvlCurIdx && i === idxCur) ? 'cur' : 'lock'; return `<div class="unit ${st}" title="${esc(u[2] || '')}"><span>${st === 'done' ? '✓' : st === 'cur' ? '●' : '🔒'}</span><div><b>${u[0]} · ${esc(u[1])}</b>${u[2] ? `<small>${esc(u[2])}</small>` : ''}${i > 0 ? `<small class="pre">Requiere: ${units[i - 1][0]}</small>` : myIdx > 0 ? `<small class="pre">Requiere: prueba de nivel ${EM.pathLevels[myIdx - 1].id}</small>` : ''}</div></div>`; }).join('')}</div></div>`; }).join('')}</div>
+  <div class="panel glass"><div class="panel-h"><h2>Tus primeros 90 días</h2><span class="small muted">Para quien empieza desde cero: A0 completo (días 1–24) y A1 (días 25–90). El programa completo hasta C1 Pro dura alrededor de 2 años a 75 min/día; es una estimación, no una promesa.</span></div>
+    <div class="days90">${EM.path90.map(([dd, t, u, tag]) => { const done = PATH().l[dd]?.passed; const built = !!EM.lessons[dd]; return `<a class="d90 ${done ? 'done' : ''} ${dd === cur ? 'cur' : ''} ${dd > cur ? 'lock' : ''} ${tag ? 'tag-' + tag : ''}" href="#/hoy/${dd}"><b>${dd}</b><span>${esc(t)}</span><small>${u}${built ? '' : dd > cur ? '' : ' · en preparación'}</small></a>`; }).join('')}</div></div>`;
+};
+
 // ───────────── 5. CALENDARIO ─────────────
 V.calendar = () => {
   const cur = currentDay(), upto = Math.max(90, Math.ceil((cur + 10) / 30) * 30);
@@ -1006,7 +1228,9 @@ V.errors_after = () => {
 
 // ───────────── 21. MI PROGRESO ─────────────
 V.progress = () => { const recs = [...S.recordings].reverse();
-  return `<h1>Mi progreso</h1><p class="sub">Historial, grabaciones y copias de seguridad.</p>
+  return `<h1>Mi progreso</h1><p class="sub">Tu avance, tus grabaciones y tus copias de seguridad.</p>
+  <div class="grid g4"><div class="card"><div class="stat">${streak()} 🔥<small>días seguidos</small></div></div><div class="card"><div class="stat">${hfmt(minsBy('active'))}<small>estudio activo total</small></div></div><div class="card"><div class="stat">${Object.values(PATH().l).filter(x => x.passed).length}<small>días aprobados del camino</small></div></div><div class="card"><div class="stat">${S.vocab.length}<small>expresiones en tu repaso</small></div></div></div>
+  <div class="card"><h3>Más detalles</h3><div class="row"><a class="btn" href="#/level">Mi nivel por competencia</a><a class="btn" href="#/stats">Estadísticas</a><a class="btn" href="#/errors">Registro de errores</a><a class="btn" href="#/dashboard">Panel anterior</a></div><p class="small muted">La biblioteca de recursos (mentores, música, podcasts, series) ya no está en el menú: cada día te asigna lo que necesitas. Si quieres consultarla completa: <a href="#/mentors">mentores</a> · <a href="#/music">música</a> · <a href="#/podcasts">podcasts y libros</a> · <a href="#/youtube">canales</a> · <a href="#/screen">series y películas</a>.</p></div>
   <div class="card"><h3>Grabaciones (compara la primera con la última)</h3>${recs.length ? `<table>${recs.map(r => `<tr><td>${r.date}</td><td>${esc(r.topic)}</td><td>${r.secs} s</td><td><button class="btn sm" data-play="${r.id}">▶</button> <button class="btn sm danger" data-rdel="${r.id}">✕</button></td></tr>`).join('')}</table><div id="player"></div>` : '<p class="muted">Aún no hay grabaciones.</p>'}</div>
   <div class="card"><h3>Evaluaciones</h3>${S.assess.length ? compareTable() : '<p class="muted">Sin evaluaciones.</p>'}</div>
   <div class="card"><h3>Clases terminadas</h3><table><tr><th>Día</th><th>Tema</th><th>Fecha</th><th>Modo</th><th>Estado</th></tr>${Object.entries(S.days).filter(([, v]) => v.finished).map(([d, v]) => { const [s, c] = masteryStatus(+d); return `<tr><td>${d}</td><td>${esc(getDay(+d).title)}</td><td>${v.finishedDate}</td><td>${v.mode || ''}</td><td><span class="pill ${c}">${s}</span></td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">Ninguna todavía.</td></tr>'}</table></div>

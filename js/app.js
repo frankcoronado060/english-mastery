@@ -1046,7 +1046,7 @@ const examState = () => (S.exams ||= {});
 const YTV = (t, id, ch) => ({ t, yt: 'https://www.youtube.com/watch?v=' + id, lessons: [ch] });
 const D1V = { alpha: YTV('El alfabeto inglés con Gill (británico)', 'M_cW4wXH4aI', 'Learn English with Gill · engVid'), alphaUS: YTV('El alfabeto con acento americano', 'LnXUl2e2Np0', "Rachel's English"), nums: YTV('Números: pronunciación', 'CpW0O7uRLdg', 'English Like A Native (Anna)'), intro: YTV('Cómo presentarte: conversación real', 'I_tRSrPru94', 'BBC Learning English · Easy English Conversations') };
 const UNIT_RES = {
-  'A0.1': [D1V.alpha, D1V.alphaUS], 'A0.2': [D1V.intro], 'A0.3': [D1V.nums], 'A0.4': [D1V.intro], 'A0.5': [D1V.intro, 'Questions and negatives'],
+  'A0.1': [D1V.alpha, D1V.alphaUS, 'Phonetics (IPA) básico'], 'A0.2': [D1V.intro], 'A0.3': [D1V.nums], 'A0.4': ['Verb to be', D1V.intro], 'A0.5': ['Verb to be', 'Questions and negatives'],
   'A0.6': ['Articles: a / an / the / Ø', 'There is / there are'], 'A0.7': ['Prepositions of time', D1V.nums], 'A0.8': ['Possessives', 'Have got / have'],
   'A1.1': ['Present simple'], 'A1.2': ['Questions and negatives'], 'A1.3': ['Present simple', 'Prepositions of time'], 'A1.4': ['Present simple', 'Countable & uncountable'],
   'A1.5': ['There is / there are', 'Prepositions of place'], 'A1.6': ['Modal verbs'], 'A1.7': ['Present continuous'], 'A1.8': ['Countable & uncountable'],
@@ -1054,6 +1054,21 @@ const UNIT_RES = {
   'A2.1': ['Past continuous', 'Past simple (irregular)'], 'A2.2': ['Comparatives & superlatives'], 'A2.3': ['Adjectives & adverbs'], 'A2.4': ['Future forms'],
   'A2.5': ['Modal verbs'], 'A2.6': ['Present perfect'], 'A2.7': ['Present perfect', 'Present perfect vs past simple'], 'A2.8': ['Modal verbs'],
   'A2.9': ['Verbs + -ing or infinitive (básico)'], 'A2.10': ['Countable & uncountable'], 'A2.11': ['Zero, first, second conditional'], 'A2.12': ['Basic phrasal verbs', 'Infinitive of purpose'],
+  'B1.1': ['Past perfect', 'Used to / be used to / get used to'], 'B1.2': ['Present perfect continuous', 'Present perfect vs past simple'], 'B1.3': ['Future continuous & perfect', 'Zero, first, second conditional'],
+  'B1.4': ['Zero, first, second conditional', 'Wish / if only'], 'B1.5': ['Modals: obligation, permission, deduction'], 'B1.6': ['Passive voice'], 'B1.7': ['Reported speech'],
+  'B1.8': ['Relative clauses'], 'B1.9': ['Gerunds & infinitives'], 'B1.10': ['Question tags & stative verbs'], 'B1.11': ['Noun phrases & possession'],
+  'B1.12': ['Contrast & linking', 'Discourse markers'], 'B1.13': ['Collocations make/do/take/have', 'Phrasal verbs (200 frecuentes)'], 'B1.14': ['Discourse markers', 'Presentations'],
+  'B2.1': ['Third & mixed conditionals'], 'B2.2': ['Modals of deduction (past)'], 'B2.3': ['Future continuous & perfect'], 'B2.4': ['Advanced passives'],
+  'B2.5': ['Reporting verb patterns'], 'B2.6': ['Participle clauses'], 'B2.7': ['Inversion', 'Cleft sentences'], 'B2.8': ['Question tags & stative verbs'],
+  'B2.9': ['Nuanced vocabulary', 'Modals of probability (matices)'], 'B2.10': ['Contrast & linking', 'Discourse markers'], 'B2.11': ['Nuanced vocabulary', 'Collocations make/do/take/have'],
+  'B2.12': ['Essays & reports', 'Contrast (C1)'], 'B2.13': ['Business vocabulary I', 'Presentations'], 'B2.14': ['Phrasal verbs (200 frecuentes)', 'Word order & phrasal verbs (C1–C2)'],
+  'C1.1': ['Inversion', 'Grammatical precision'], 'C1.2': ['Grammatical precision'], 'C1.3': ['Unreal time & hypotheses', 'Wish / if only'], 'C1.4': ['Modals of probability (matices)', 'Modals of deduction (past)'],
+  'C1.5': ['Noun phrases & possession'], 'C1.6': ['Cleft sentences', 'Contrast (C1)'], 'C1.7': ['Nuanced vocabulary', 'Word order & phrasal verbs (C1–C2)'], 'C1.8': ['Professional negotiations', 'Nuanced vocabulary'],
+  'C1.9': ['Essays & reports', 'Contrast (C1)'], 'C1.10': ['Essays & reports', 'Grammatical precision'], 'C1.11': ['Presentations', 'Discourse markers'], 'C1.12': ['Exam: C1 Advanced'],
+  'C2.1': ['Nuanced vocabulary'], 'C2.2': ['Word order & phrasal verbs (C1–C2)'], 'C2.3': ['Modals of probability (matices)', 'Nuanced vocabulary'], 'C2.4': ['Word order & phrasal verbs (C1–C2)'],
+  'C2.5': ['Presentations', 'Professional negotiations'], 'C2.6': ['Presentations', 'Grammatical precision'], 'C2.7': ['Essays & reports'], 'C2.8': ['Exam: C2 Proficiency'],
+  'P.1': ['Essays & reports', 'Business vocabulary I'], 'P.2': ['Business vocabulary I', 'Discourse markers'], 'P.3': ['Presentations'], 'P.4': ['Professional negotiations'],
+  'P.5': ['Professional negotiations', 'Business vocabulary I'], 'P.6': ['Business vocabulary I', 'Presentations'], 'P.7': ['Professional negotiations', 'Nuanced vocabulary'], 'P.8': ['Business vocabulary I'],
 };
 const findRes = t => { for (const l of EM.levels || []) for (const m of l.modules) for (const x of m.units) if (x.t === t && (x.yt || x.bc)) return x; return null; };
 const unitRes = uid => (UNIT_RES[uid] || []).map(x => typeof x === 'string' ? findRes(x) : x).filter(Boolean);

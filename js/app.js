@@ -1042,12 +1042,28 @@ const curLevelOf = L => (EM.levels || []).find(x => x.id === (L.id === 'PRO' ? '
 const UNITS = () => (PATH().u ||= {});
 const examState = () => (S.exams ||= {});
 // Clase guiada (versión base) para cualquier unidad o día que aún no tiene clase inmersiva propia
+// Recursos concretos de cada unidad (solo enlaces ya verificados: biblioteca del currículo y videos de la clase del día 1)
+const YTV = (t, id, ch) => ({ t, yt: 'https://www.youtube.com/watch?v=' + id, lessons: [ch] });
+const D1V = { alpha: YTV('El alfabeto inglés con Gill (británico)', 'M_cW4wXH4aI', 'Learn English with Gill · engVid'), alphaUS: YTV('El alfabeto con acento americano', 'LnXUl2e2Np0', "Rachel's English"), nums: YTV('Números: pronunciación', 'CpW0O7uRLdg', 'English Like A Native (Anna)'), intro: YTV('Cómo presentarte: conversación real', 'I_tRSrPru94', 'BBC Learning English · Easy English Conversations') };
+const UNIT_RES = {
+  'A0.1': [D1V.alpha, D1V.alphaUS], 'A0.2': [D1V.intro], 'A0.3': [D1V.nums], 'A0.4': [D1V.intro], 'A0.5': [D1V.intro, 'Questions and negatives'],
+  'A0.6': ['Articles: a / an / the / Ø', 'There is / there are'], 'A0.7': ['Prepositions of time', D1V.nums], 'A0.8': ['Possessives', 'Have got / have'],
+  'A1.1': ['Present simple'], 'A1.2': ['Questions and negatives'], 'A1.3': ['Present simple', 'Prepositions of time'], 'A1.4': ['Present simple', 'Countable & uncountable'],
+  'A1.5': ['There is / there are', 'Prepositions of place'], 'A1.6': ['Modal verbs'], 'A1.7': ['Present continuous'], 'A1.8': ['Countable & uncountable'],
+  'A1.9': ['Adjectives', 'Have got / have'], 'A1.10': ['Past simple (regular)'], 'A1.11': ['Past simple (regular)', 'Past simple (irregular)'], 'A1.12': ['Future forms'],
+  'A2.1': ['Past continuous', 'Past simple (irregular)'], 'A2.2': ['Comparatives & superlatives'], 'A2.3': ['Adjectives & adverbs'], 'A2.4': ['Future forms'],
+  'A2.5': ['Modal verbs'], 'A2.6': ['Present perfect'], 'A2.7': ['Present perfect', 'Present perfect vs past simple'], 'A2.8': ['Modal verbs'],
+  'A2.9': ['Verbs + -ing or infinitive (básico)'], 'A2.10': ['Countable & uncountable'], 'A2.11': ['Zero, first, second conditional'], 'A2.12': ['Basic phrasal verbs', 'Infinitive of purpose'],
+};
+const findRes = t => { for (const l of EM.levels || []) for (const m of l.modules) for (const x of m.units) if (x.t === t && (x.yt || x.bc)) return x; return null; };
+const unitRes = uid => (UNIT_RES[uid] || []).map(x => typeof x === 'string' ? findRes(x) : x).filter(Boolean);
+const resRow = x => `<tr><td><b>${esc(x.t)}</b><br><small class="muted">${esc((x.lessons || []).join(' · '))}</small></td><td>${link(x.yt, '▶ Video')} ${link(x.bc, '📝 Ejercicios')}</td></tr>`;
 function guidedHTML(key, unitId, title, tag) {
   const ui = unitInfo(unitId); if (!ui) return '';
   const { L, u } = ui, cl = curLevelOf(L), done = key.startsWith('d') ? pState(+key.slice(1)).passed : UNITS()[unitId]?.passed;
   const lvlName = L.id === 'PRO' ? 'C1 Pro (inglés profesional)' : L.id;
   const cando = u[2] || `Usar con seguridad: ${u[1]}.`;
-  const res = (cl ? cl.modules.flatMap(m => m.units) : []).filter(x => x.yt || x.bc);
+  const clx = cl || (EM.levels || []).find(x => x.id === 'A1'), focus = unitRes(unitId), fset = new Set(focus.map(x => x.t)), res = (clx ? clx.modules.flatMap(m => m.units) : []).filter(x => (x.yt || x.bc) && !fset.has(x.t));
   const prompt = `Eres mi profesor de inglés, paciente y exigente. Mi nivel: ${lvlName}. Clase de hoy: "${title}" (unidad ${unitId}: ${u[1]}). Objetivo: ${cando}
 Hazlo así, paso a paso, y espera mi respuesta en cada paso:
 1) Explícame el tema en español, corto y claro, con 3 ejemplos en inglés y cómo se pronuncian.
@@ -1062,7 +1078,7 @@ Hazlo así, paso a paso, y espera mi respuesta en cada paso:
   <div class="panel glass"><div class="panel-h"><p class="kicker">PASO 1 · 20 MIN</p><h2>Aprende con tu tutor de IA (voz nativa)</h2></div>
     <p>Abre <b>ChatGPT</b> o <b>Gemini</b> en <b>modo voz</b> (hablan inglés nativo), pega estas instrucciones y sigue la clase hablando.</p>
     <pre class="prompt" id="gp-${key}">${esc(prompt)}</pre><button class="btn primary" data-copy="#gp-${key}">📋 Copiar instrucciones</button></div>
-  ${res.length ? `<div class="panel glass"><div class="panel-h"><p class="kicker">PASO 2 · 15 MIN</p><h2>Teoría y ejercicios del nivel ${esc(cl.id)}</h2></div><p class="small muted">Elige el recurso que corresponde al tema de hoy. Son de British Council y YouTube, verificados.</p><table>${res.map(x => `<tr><td><b>${esc(x.t)}</b><br><small class="muted">${esc((x.lessons || []).join(' · '))}</small></td><td>${link(x.yt, '▶ Video')} ${link(x.bc, '📝 Ejercicios')}</td></tr>`).join('')}</table></div>` : ''}
+  ${focus.length || res.length ? `<div class="panel glass"><div class="panel-h"><p class="kicker">PASO 2 · 15 MIN</p><h2>${focus.length ? 'Teoría y ejercicios de esta clase' : 'Teoría y ejercicios del nivel ' + esc(clx.id)}</h2></div>${focus.length ? `<p class="small muted">Elegidos para el tema de hoy: mira el video y haz los ejercicios. British Council y YouTube, verificados.</p><table>${focus.map(resRow).join('')}</table>` : '<p class="small muted">Elige el recurso que corresponde al tema de hoy. Son de British Council y YouTube, verificados.</p>'}${res.length ? (focus.length ? `<details style="margin-top:10px"><summary class="small">Más recursos del nivel ${esc(clx.id)} (${res.length})</summary><table>${res.map(resRow).join('')}</table></details>` : `<table>${res.map(resRow).join('')}</table>`) : ''}</div>` : ''}
   <div class="panel glass"><div class="panel-h"><p class="kicker">PASO 3 · 10 MIN</p><h2>Escucha y pronunciación</h2></div><p>Practica en el <a href="#/pronuncia">laboratorio de pronunciación</a> (voz nativa americana o británica) y repasa tus <a href="#/vocabulary">tarjetas</a>. Luego graba la frase más difícil de la clase y compárala con el modelo.</p>${recorderHTML('g-' + key, title)}</div>
   <div class="panel glass"><div class="panel-h"><p class="kicker">PASO 4 · 10 MIN</p><h2>Produce: escribe y habla</h2></div><p>Escribe 5 frases propias usando el tema de hoy. Pégalas a tu tutor de IA para que las corrija y léelas en voz alta.</p><textarea id="gw-${key}" rows="5" placeholder="1. …">${esc((S.drafts || {})['g-' + key] || '')}</textarea></div>
   <div class="panel glass"><div class="panel-h"><p class="kicker">PASO 5 · 5 MIN</p><h2>¿Lo dominas?</h2></div>

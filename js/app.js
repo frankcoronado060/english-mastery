@@ -936,7 +936,7 @@ const patroMini = (mood = 'happy') => `<span class="pt-mini" aria-hidden="true">
 
 V.hoy = arg => {
   const cur = pathDay(), d = +arg || cur, L = EM.lessons[d], info = pathInfo(d);
-  if (!L) return info ? guidedHTML('d' + d, info[2], info[1], info[3]) : '<h1>Día no encontrado</h1>';
+  if (!L) return info ? guidedHTML('d' + d, info[2], info[1], info[3]) + unitPack(info[2]) : '<h1>Día no encontrado</h1>';
   const st = pState(d), sc = st.sc || {};
   const order = [...L.scenes.map(s => s.id), 'eval'];
   const doneN = order.filter(id => id === 'eval' ? st.passed : sc[id]?.done).length;
@@ -1086,7 +1086,10 @@ function wireGuided() {
     toast('¡Clase completada!'); setTimeout(() => location.hash = key.startsWith('d') ? '#/hoy/' + (+key.slice(1) + 1) : '#/nivel/' + unitInfo(unitId).L.id, 900);
   };
 }
-V.unidad = id => { const ui = unitInfo(id); if (!ui) return '<h1>Unidad no encontrada</h1>'; return `<p><a href="#/nivel/${ui.L.id}">← Nivel ${ui.L.id}</a></p>` + guidedHTML('u' + id.replace(/\W/g, '_'), id, ui.u[1], ''); };
+const unitPack = uid => { const ps = (EM.vocabSets || []).find(x => x.id === uid); if (!ps) return ''; const have = new Set(S.vocab.map(v => norm(v.front))); const left = ps.items.filter(i => !have.has(norm(i[0]))).length;
+  return `<div class="panel glass"><div class="panel-h"><h2>🗂 Vocabulario de esta unidad</h2><span class="small muted">Toca una palabra para oírla. Añádelas a tu repaso para no olvidarlas.</span></div><div class="pack-w">${ps.items.map(i => `<button class="chip-b" data-say="${esc(i[0].replace(/…/g, '').trim())}" title="${esc(i[1])}">${esc(i[0])} <small class="muted">· ${esc(i[1])}</small></button>`).join('')}</div><div class="row" style="margin-top:10px">${left ? `<button class="btn primary" data-upack="${ps.id}">+ Añadir ${left} palabras a mi repaso</button>` : '<span class="pill ok">✓ Ya están en tu repaso</span>'}<a class="btn" href="#/vocabulary">Ir al repaso →</a></div></div>`; };
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-upack]'); if (!b) return; const ps = EM.vocabSets.find(x => x.id === b.dataset.upack); let n = 0; ps.items.forEach(([en, es, ex, exEs]) => { if (addCard(en, es, { example: ex, exampleEs: exEs, context: ps.id + ' · ' + ps.title, set: ps.id })) n++; }); save(); toast(`${n} palabras añadidas a tu repaso.`); route(); });
+V.unidad = id => { const ui = unitInfo(id); if (!ui) return '<h1>Unidad no encontrada</h1>'; return `<p><a href="#/nivel/${ui.L.id}">← Nivel ${ui.L.id}</a></p>` + guidedHTML('u' + id.replace(/\W/g, '_'), id, ui.u[1], '') + unitPack(id); };
 V.unidad_after = () => wireGuided();
 
 V.nivel = id => {
@@ -1300,6 +1303,7 @@ const cardInfo = c => Object.assign({}, vIndex()[norm(c.front)] || {}, c.example
 const cardStage = c => !c.reps ? ['Nueva', 'gray'] : c.interval >= 21 ? ['Consolidada', 'ok'] : ['Aprendiendo', ''];
 const nextIn = (c, q) => { const x = { ...c }; grade(x, q); return x.interval === 0 ? 'hoy, otra vez' : x.interval === 1 ? 'mañana' : `en ${x.interval} días`; };
 const sayText = t => String(t).replace(/…/g, '').trim();
+const packLvl = () => S.settings.packLvl || ((EM.vocabSets || []).find(s => !S.vocab.some(v => v.set === s.id)) || { level: 'A0' }).level;
 V.vocabulary = () => {
   const due = dueCards(), c = due[0], mode = S.settings.vmode || 'see', info = c ? cardInfo(c) : {};
   const mature = S.vocab.filter(x => x.interval >= 21).length, learning = S.vocab.filter(x => x.reps && x.interval < 21).length;
@@ -1324,7 +1328,8 @@ V.vocabulary = () => {
     ${c ? `<div class="vcard">${flip ? back : front}</div><p class="small muted" style="text-align:center">Quedan ${due.length} por repasar hoy</p>` : `<div class="vcard done-v">${EM.Patroclo.svg('party')}<p><b>¡Listo por hoy!</b> No tienes repasos pendientes.</p><p class="small muted">Añade un paquete de palabras abajo o vuelve mañana.</p></div>`}
   </div>
   <div class="panel glass"><div class="panel-h"><h2>Paquetes de palabras por unidad</h2><span class="small muted">Cada palabra trae significado, ejemplo y audio nativo. Añade el paquete de la unidad que estás estudiando.</span></div>
-    <div class="packs">${(EM.vocabSets || []).map(s => { const n = s.items.filter(i => added.has(norm(i[0]))).length; return `<div class="pack"><div class="pack-h"><span class="pill">${s.id}</span><b>${esc(s.title)}</b></div><div class="pack-w">${s.items.slice(0, 6).map(i => `<button class="chip-b" data-say="${esc(sayText(i[0]))}">${esc(i[0])}</button>`).join('')}${s.items.length > 6 ? `<small class="muted">+${s.items.length - 6}</small>` : ''}</div><div class="row"><button class="btn sm" data-packplay="${s.id}">▶ Escuchar todas</button>${n === s.items.length ? '<span class="pill ok">✓ Añadido</span>' : `<button class="btn sm primary" data-pack="${s.id}">+ Añadir ${s.items.length - n} palabras</button>`}</div></div>`; }).join('')}</div></div>
+    <div class="lvl-pick">${[...new Set((EM.vocabSets || []).map(s => s.level))].map(l => `<button data-pl-l="${l}" class="${l === packLvl() ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="packs">${(EM.vocabSets || []).filter(s => s.level === packLvl()).map(s => { const n = s.items.filter(i => added.has(norm(i[0]))).length; return `<div class="pack"><div class="pack-h"><span class="pill">${s.id}</span><b>${esc(s.title)}</b></div><div class="pack-w">${s.items.slice(0, 6).map(i => `<button class="chip-b" data-say="${esc(sayText(i[0]))}">${esc(i[0])}</button>`).join('')}${s.items.length > 6 ? `<small class="muted">+${s.items.length - 6}</small>` : ''}</div><div class="row"><button class="btn sm" data-packplay="${s.id}">▶ Escuchar todas</button>${n === s.items.length ? '<span class="pill ok">✓ Añadido</span>' : `<button class="btn sm primary" data-pack="${s.id}">+ Añadir ${s.items.length - n} palabras</button>`}</div></div>`; }).join('')}</div></div>
   <div class="panel glass"><div class="panel-h"><h2>Mis palabras</h2><input type="text" id="vf" placeholder="Buscar…" style="max-width:260px"></div>
     ${S.vocab.length ? `<div class="vlist" id="vt">${[...S.vocab].sort((a, b) => a.due.localeCompare(b.due)).map(v => { const [st, cl] = cardStage(v); return `<div class="vrow" data-s="${esc(norm(v.front + ' ' + v.meaning))}"><button class="play mini" data-say="${esc(sayText(v.front))}" aria-label="Escuchar">🔊</button><div class="vrow-t"><b>${esc(v.front)}</b><small>${esc(v.meaning)}</small></div><span class="pill ${cl}">${st}</span><small class="muted">${v.due <= today() ? 'hoy' : v.due}</small><button class="btn sm ghost" data-del="${v.id}" aria-label="Borrar">✕</button></div>`; }).join('')}</div>` : '<p class="muted">Aún no tienes palabras. Añade un paquete o termina una clase.</p>'}
     <details class="card" style="margin-top:12px"><summary><b>+ Añadir una expresión que oíste</b></summary><div class="grid g3" style="margin-top:8px">
@@ -1342,6 +1347,7 @@ V.vocabulary_after = () => {
   const mic = $('#vMic'); if (mic) mic.onclick = () => { const fb = $('#vFb'); mic.classList.add('rec'); fb.innerHTML = '<span class="live">🎙️ Escuchando…</span>'; listenOnce((said, err, alts) => { mic.classList.remove('rec'); if (err) return fb.innerHTML = `<span class="muted small">${esc(err)}</span>`; const r = checkSpeech(sayText(c.front), alts || [said]); vAnswer = `Dijiste: <span class="heard">${speechWordsHTML(r)}</span> <small>(${r.score} %)</small>`; reveal(); }, t => fb.innerHTML = `<span class="live">🎙️ ${esc(t)}…</span>`); };
   $$('[data-g]').forEach(b => b.onclick = () => { const own = $('#own') && $('#own').value.trim(); if (own) c.own = own; grade(c, +b.dataset.g); flip = false; vAnswer = null; save(); route(); });
   $$('[data-pack]').forEach(b => b.onclick = () => { const s = EM.vocabSets.find(x => x.id === b.dataset.pack); let n = 0; s.items.forEach(([en, es, ex, exEs]) => { if (addCard(en, es, { example: ex, exampleEs: exEs, context: s.id + ' · ' + s.title, set: s.id })) n++; }); save(); toast(n ? `${n} palabras añadidas. Empiezan a repasarse hoy.` : 'Ya tenías estas palabras.'); route(); });
+  $$('[data-pl-l]').forEach(b => b.onclick = () => { S.settings.packLvl = b.dataset.plL; save(); route(); });
   $$('[data-packplay]').forEach(b => b.onclick = () => { const s = EM.vocabSets.find(x => x.id === b.dataset.packplay); speakChain(s.items.map(i => ({ t: sayText(i[0]) })), 900); });
   $('#nadd').onclick = () => { const f = $('#nf').value.trim(), m = $('#nm').value.trim(); if (!f || !m) return toast('Expresión y significado son obligatorios'); if (!addCard(f, m, { example: $('#ne').value })) return toast('Ya la tienes'); save(); toast('Añadida'); route(); };
   $$('[data-del]').forEach(b => b.onclick = () => { if (b.dataset.sure) { S.vocab = S.vocab.filter(v => v.id !== b.dataset.del); save(); route(); } else { b.dataset.sure = 1; b.textContent = '¿Borrar?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '✕'; } }, 2500); } });

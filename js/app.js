@@ -56,7 +56,8 @@ function audioFor(text, rate = 0.95, acc = ACC()) {
     const ls = k.toUpperCase().replace(/[^A-Z]/g, '').split('');
     return { files: ls.map(c => `audio/${acc}/L_${c}${slow ? 's' : ''}.mp3`), rate: 1, gap: ls.length > 1 ? (slow ? 420 : 240) : 0 };
   }
-  const h = fnv(k);
+  let h = fnv(k);
+  if (!AUDIO_SET.has(h)) for (const alt of [k.replace(/\s*\/\s*/g, ' '), k.replace(/\s*\/\s*/g, ', '), k.replace(/…/g, '').trim()]) { if (AUDIO_SET.has(fnv(alt))) { h = fnv(alt); break; } }
   return AUDIO_SET.has(h) ? { files: [`audio/${acc}/${h}${slow ? 's' : ''}.mp3`], rate: slow ? (rate < 0.6 ? 0.9 : 1) : Math.min(1, rate / 0.95), gap: 0 } : null;
 }
 function speak(text, rate = 0.95, acc = ACC()) {
@@ -266,11 +267,12 @@ const hfmt = m => m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? (m % 60) + ' min
 function logSession(mins, kind, what) { if (!(mins > 0)) return; S.sessions.push({ date: today(), mins: Math.round(mins), kind, what }); save(); }
 
 // ───────────── Repetición espaciada (SM-2 simplificado) ─────────────
-const dueCards = () => S.vocab.filter(c => c.due <= today());
+const dueCards = () => S.vocab.filter(c => c.due <= today()).sort((a, b) => (a.seen || 0) - (b.seen || 0));
 function grade(c, q) { // q: 0 otra vez, 3 difícil, 4 bien, 5 fácil
   c.reps = c.reps || 0; c.ease = c.ease || 2.5; c.interval = c.interval || 0;
-  if (q < 3) { c.reps = 0; c.interval = 1; c.lapses = (c.lapses || 0) + 1; }
-  else { c.reps++; c.interval = c.reps === 1 ? 1 : c.reps === 2 ? 3 : Math.round(c.interval * c.ease * (q === 3 ? 0.8 : q === 5 ? 1.3 : 1)); }
+  c.seen = Date.now();
+  if (q < 3) { c.reps = 0; c.interval = 0; c.lapses = (c.lapses || 0) + 1; }
+  else { c.reps++; c.interval = c.reps === 1 ? (q === 5 ? 4 : 1) : c.reps === 2 ? (q === 5 ? 6 : 3) : Math.round(c.interval * c.ease * (q === 3 ? 0.8 : q === 5 ? 1.3 : 1)); }
   c.ease = Math.max(1.3, c.ease + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02)));
   c.due = addDays(today(), c.interval); c.last = today();
 }
@@ -282,7 +284,7 @@ function addCard(front, meaning, extra = {}) {
 
 // ───────────── Navegación ─────────────
 const NAV = [
-  ['hoy', 'Hoy', '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'], ['camino', 'Mi camino', '<svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>'], ['pronuncia', 'Pronunciación', '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>'], ['vocabulary', 'Repaso', '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/></svg>'], ['assess', 'Evaluaciones', '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></svg>'], ['progress', 'Mi progreso', '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>'],
+  ['hoy', 'Hoy', '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'], ['camino', 'Mi camino', '<svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>'], ['pronuncia', 'Pronunciación', '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>'], ['vocabulary', 'Repaso', '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/></svg>'], ['recursos', 'Recursos', '<svg viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 0 1 2-2h4v18H6a2 2 0 0 1-2-2zM10 3h4v18h-4zM15.5 4.2l3.9-1 3.1 16.5-3.9 1z"/></svg>'], ['assess', 'Evaluaciones', '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></svg>'], ['progress', 'Mi progreso', '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>'],
 ];
 function renderNav(active) {
   let n = 0;
@@ -1291,30 +1293,98 @@ function wireReadAloud(store) {
 }
 
 // ───────────── 15. VOCABULARY (SRS) ─────────────
-let flip = false;
-V.vocabulary = () => { const due = dueCards(), c = due[0];
-  const mature = S.vocab.filter(x => x.interval >= 21).length;
-  return `<h1>Vocabulary</h1><p class="sub">${S.vocab.length} expresiones · ${mature} consolidadas (intervalo ≥ 21 días) · ${due.length} para hoy</p>
-  <div class="card">${c ? `<div class="flash">${esc(c.front)} <button class="btn sm" data-say="${esc(c.front)}">🔊</button></div>
-   ${flip ? `<div class="flash-back"><p><b>${esc(c.meaning)}</b></p>${c.example ? `<p class="small">Ejemplo: ${esc(c.example)}</p>` : ''}<p class="small muted">Contexto: ${esc(c.context || '—')} · Registro: ${esc(c.register || '—')}</p>
-   <label class="f">Tu frase propia (obligatoria para que cuente)</label><input type="text" id="own" value="${esc(c.own || '')}" placeholder="Write your own sentence…">
-   <div class="row" style="justify-content:center;margin-top:12px"><button class="btn danger" data-g="0">Otra vez</button><button class="btn" data-g="3">Difícil</button><button class="btn primary" data-g="4">Bien</button><button class="btn" data-g="5">Fácil</button></div></div>`
-   : `<div style="text-align:center"><p class="small muted">Di en voz alta qué significa y una frase con ella. Luego mira.</p><button class="btn primary" id="show">Mostrar respuesta</button></div>`}`
-   : `<p style="text-align:center" class="muted">✔ No tienes repasos pendientes. Añade expresiones nuevas desde la clase del día o aquí abajo.</p>`}</div>
-  <div class="card"><h3>Añadir expresión</h3><div class="grid g3">
-   <div><label class="f">Expresión (inglés)</label><input type="text" id="nf"></div><div><label class="f">Significado</label><input type="text" id="nm"></div><div><label class="f">Ejemplo real (de donde la oíste)</label><input type="text" id="ne"></div>
-   <div><label class="f">Contexto / tema</label><input type="text" id="nc"></div><div><label class="f">Registro</label><select id="nr"><option>neutro</option><option>formal</option><option>informal</option><option>slang / vulgar</option><option>poético</option><option>negocios</option><option>académico</option></select></div>
-   <div><label class="f">Tu frase propia</label><input type="text" id="no"></div></div>
-   <div class="row" style="margin-top:8px"><button class="btn primary" id="nadd">Añadir</button><a class="small" href="https://dictionary.cambridge.org/" target="_blank" rel="noopener">Cambridge Dictionary ↗</a><a class="small" href="https://youglish.com/" target="_blank" rel="noopener">Pronunciación en YouGlish ↗</a><a class="small" href="https://ozdic.com/" target="_blank" rel="noopener">Collocations ↗</a></div></div>
-  <div class="card"><h3>Mi vocabulario</h3><input type="text" id="vf" placeholder="Buscar…" style="max-width:300px"><table id="vt"><tr><th>Expresión</th><th>Significado</th><th>Registro</th><th>Frase propia</th><th>Próximo repaso</th><th></th></tr>
-  ${[...S.vocab].sort((a, b) => a.due.localeCompare(b.due)).map(v => `<tr data-s="${esc(norm(v.front + ' ' + v.meaning))}"><td><b>${esc(v.front)}</b></td><td class="small">${esc(v.meaning)}</td><td class="small">${esc(v.register)}</td><td class="small">${esc(v.own || '—')}</td><td class="small">${v.due}</td><td><button class="btn sm danger" data-del="${v.id}">✕</button></td></tr>`).join('')}</table></div>`; };
+let flip = false, vAnswer = null;
+const VMODES = { see: ['👀 Ver', 'Lees la palabra en inglés y recuerdas qué significa.'], listen: ['🎧 Escuchar', 'Solo la oyes y escribes lo que entiendes. Entrena el oído.'], say: ['🗣️ Decir', 'Ves el significado y la dices en inglés con el micrófono.'] };
+const vIndex = () => { if (vIndex.m) return vIndex.m; const m = {}; (EM.vocabSets || []).forEach(s => s.items.forEach(([en, es, ex, exEs]) => m[norm(en)] = { ex, exEs, set: s.id })); return vIndex.m = m; };
+const cardInfo = c => Object.assign({}, vIndex()[norm(c.front)] || {}, c.example ? { ex: c.example, exEs: c.exampleEs } : {});
+const cardStage = c => !c.reps ? ['Nueva', 'gray'] : c.interval >= 21 ? ['Consolidada', 'ok'] : ['Aprendiendo', ''];
+const nextIn = (c, q) => { const x = { ...c }; grade(x, q); return x.interval === 0 ? 'hoy, otra vez' : x.interval === 1 ? 'mañana' : `en ${x.interval} días`; };
+const sayText = t => String(t).replace(/…/g, '').trim();
+V.vocabulary = () => {
+  const due = dueCards(), c = due[0], mode = S.settings.vmode || 'see', info = c ? cardInfo(c) : {};
+  const mature = S.vocab.filter(x => x.interval >= 21).length, learning = S.vocab.filter(x => x.reps && x.interval < 21).length;
+  const added = new Set(S.vocab.map(v => norm(v.front)));
+  let front = '';
+  if (c && !flip) {
+    if (mode === 'see') front = `<div class="vc-word">${esc(c.front)}</div><button class="btn sm" data-say="${esc(sayText(c.front))}">🔊 Escuchar</button><p class="small muted">¿Qué significa? Dilo en voz alta antes de mirar.</p><button class="cta sm" id="show">Mostrar respuesta</button>`;
+    if (mode === 'listen') front = `<div class="vc-listen"><button class="play big" data-say="${esc(sayText(c.front))}" id="vPlay" aria-label="Escuchar">🔊</button><button class="play big slow" data-say="${esc(sayText(c.front))}" data-rate="0.6" aria-label="Escuchar lento">🐢</button></div><input type="text" id="vType" autocomplete="off" autocapitalize="off" placeholder="Escribe lo que oyes" style="max-width:340px"><div class="row" style="justify-content:center"><button class="cta sm" id="vCheck">Comprobar</button><button class="btn" id="show">No lo sé</button></div><div id="vFb"></div>`;
+    if (mode === 'say') front = `<div class="vc-mean">${esc(c.meaning)}</div><p class="small muted">Dilo en inglés.</p><div class="row" style="justify-content:center"><button class="cta sm" id="vMic">🎙️ Decirlo</button><button class="btn" id="show">Mostrar respuesta</button></div><div id="vFb"></div>`;
+  }
+  const back = c && flip ? `<div class="vc-word">${esc(c.front)} <button class="play mini" data-say="${esc(sayText(c.front))}" aria-label="Escuchar">🔊</button><button class="play mini slow" data-say="${esc(sayText(c.front))}" data-rate="0.6" aria-label="Lento">🐢</button></div>
+    <div class="vc-mean">${esc(c.meaning)}</div>${vAnswer ? `<div class="vc-ans">${vAnswer}</div>` : ''}
+    ${info.ex ? `<div class="vc-ex"><button class="play mini" data-say="${esc(info.ex)}" aria-label="Escuchar el ejemplo">🔊</button><div><b>${esc(info.ex)}</b>${info.exEs ? `<small>${esc(info.exEs)}</small>` : ''}</div></div>` : ''}
+    <details class="vc-own"><summary>✍️ Escribe tu propia frase (recomendado: así se fija mejor)</summary><input type="text" id="own" value="${esc(c.own || '')}" placeholder="Write your own sentence…"></details>
+    <p class="small muted" style="margin:12px 0 6px">¿Qué tal la recordaste?</p>
+    <div class="grade-row"><button class="gbtn g0" data-g="0"><b>Otra vez</b><small>${nextIn(c, 0)}</small></button><button class="gbtn g3" data-g="3"><b>Difícil</b><small>${nextIn(c, 3)}</small></button><button class="gbtn g4" data-g="4"><b>Bien</b><small>${nextIn(c, 4)}</small></button><button class="gbtn g5" data-g="5"><b>Fácil</b><small>${nextIn(c, 5)}</small></button></div>` : '';
+  return `<div class="hero glass slim"><div class="hero-txt"><p class="kicker">REPASO ESPACIADO</p><h1>Tu vocabulario</h1><p class="lead">Repasas cada palabra justo antes de olvidarla: primero mañana, luego en 3 días, después en una semana… Así se queda para siempre.</p>
+    <div class="hero-meta"><span>📌 ${due.length} para hoy</span><span>🌱 ${learning} aprendiendo</span><span>🌳 ${mature} consolidadas</span><span>📚 ${S.vocab.length} en total</span></div></div>${cube({}, due.length ? 'happy' : 'party')}</div>
+  <div class="panel glass vc-panel">
+    <div class="tabs vmodes" role="tablist">${Object.entries(VMODES).map(([k, [n]]) => `<button data-vm="${k}" class="${mode === k ? 'on' : ''}" role="tab" aria-selected="${mode === k}">${n}</button>`).join('')}</div>
+    <p class="small muted" style="text-align:center">${VMODES[mode][1]}</p>
+    ${c ? `<div class="vcard">${flip ? back : front}</div><p class="small muted" style="text-align:center">Quedan ${due.length} por repasar hoy</p>` : `<div class="vcard done-v">${EM.Patroclo.svg('party')}<p><b>¡Listo por hoy!</b> No tienes repasos pendientes.</p><p class="small muted">Añade un paquete de palabras abajo o vuelve mañana.</p></div>`}
+  </div>
+  <div class="panel glass"><div class="panel-h"><h2>Paquetes de palabras por unidad</h2><span class="small muted">Cada palabra trae significado, ejemplo y audio nativo. Añade el paquete de la unidad que estás estudiando.</span></div>
+    <div class="packs">${(EM.vocabSets || []).map(s => { const n = s.items.filter(i => added.has(norm(i[0]))).length; return `<div class="pack"><div class="pack-h"><span class="pill">${s.id}</span><b>${esc(s.title)}</b></div><div class="pack-w">${s.items.slice(0, 6).map(i => `<button class="chip-b" data-say="${esc(sayText(i[0]))}">${esc(i[0])}</button>`).join('')}${s.items.length > 6 ? `<small class="muted">+${s.items.length - 6}</small>` : ''}</div><div class="row"><button class="btn sm" data-packplay="${s.id}">▶ Escuchar todas</button>${n === s.items.length ? '<span class="pill ok">✓ Añadido</span>' : `<button class="btn sm primary" data-pack="${s.id}">+ Añadir ${s.items.length - n} palabras</button>`}</div></div>`; }).join('')}</div></div>
+  <div class="panel glass"><div class="panel-h"><h2>Mis palabras</h2><input type="text" id="vf" placeholder="Buscar…" style="max-width:260px"></div>
+    ${S.vocab.length ? `<div class="vlist" id="vt">${[...S.vocab].sort((a, b) => a.due.localeCompare(b.due)).map(v => { const [st, cl] = cardStage(v); return `<div class="vrow" data-s="${esc(norm(v.front + ' ' + v.meaning))}"><button class="play mini" data-say="${esc(sayText(v.front))}" aria-label="Escuchar">🔊</button><div class="vrow-t"><b>${esc(v.front)}</b><small>${esc(v.meaning)}</small></div><span class="pill ${cl}">${st}</span><small class="muted">${v.due <= today() ? 'hoy' : v.due}</small><button class="btn sm ghost" data-del="${v.id}" aria-label="Borrar">✕</button></div>`; }).join('')}</div>` : '<p class="muted">Aún no tienes palabras. Añade un paquete o termina una clase.</p>'}
+    <details class="card" style="margin-top:12px"><summary><b>+ Añadir una expresión que oíste</b></summary><div class="grid g3" style="margin-top:8px">
+     <div><label class="f">Expresión (inglés)</label><input type="text" id="nf"></div><div><label class="f">Significado</label><input type="text" id="nm"></div><div><label class="f">Ejemplo real (de dónde la oíste)</label><input type="text" id="ne"></div></div>
+     <div class="row" style="margin-top:8px"><button class="btn primary" id="nadd">Añadir</button><a class="small" href="https://dictionary.cambridge.org/" target="_blank" rel="noopener">Cambridge Dictionary ↗</a><a class="small" href="https://youglish.com/" target="_blank" rel="noopener">Escúchala en videos reales (YouGlish) ↗</a></div>
+     <p class="small muted">Las palabras que añadas tú no tienen audio grabado: la app usará una voz inglesa de tu navegador si existe. Para oírlas con nativos, usa YouGlish.</p></details></div>`;
+};
 V.vocabulary_after = () => {
-  const c = dueCards()[0];
-  const sh = $('#show'); if (sh) sh.onclick = () => { flip = true; route(); };
-  $$('[data-g]').forEach(b => b.onclick = () => { const own = $('#own').value.trim(); if (+b.dataset.g >= 3 && !own && !c.own) return toast('Escribe primero tu frase propia'); if (own) c.own = own; grade(c, +b.dataset.g); flip = false; save(); route(); });
-  $('#nadd').onclick = () => { const f = $('#nf').value.trim(), m = $('#nm').value.trim(); if (!f || !m) return toast('Expresión y significado son obligatorios'); if (!addCard(f, m, { example: $('#ne').value, context: $('#nc').value, register: $('#nr').value, own: $('#no').value })) return toast('Ya existe'); save(); toast('Añadida'); route(); };
-  $$('[data-del]').forEach(b => b.onclick = () => { if (!confirm('¿Borrar esta expresión?')) return; S.vocab = S.vocab.filter(v => v.id !== b.dataset.del); save(); route(); });
-  $('#vf').oninput = e => { const q = norm(e.target.value); $$('#vt tr[data-s]').forEach(r => r.classList.toggle('hide', !r.dataset.s.includes(q))); };
+  const c = dueCards()[0], mode = S.settings.vmode || 'see';
+  $$('[data-vm]').forEach(b => b.onclick = () => { S.settings.vmode = b.dataset.vm; flip = false; vAnswer = null; save(); route(); });
+  const reveal = () => { flip = true; route(); };
+  const sh = $('#show'); if (sh) sh.onclick = reveal;
+  if (c && !flip && mode !== 'say') setTimeout(() => speak(sayText(c.front)), 250);
+  const ck = $('#vCheck'); if (ck) { const go = () => { const typed = $('#vType').value.trim(); if (!typed) return toast('Escribe lo que oíste'); const r = checkSpeech(sayText(c.front), [typed]); vAnswer = `Escribiste: «${esc(typed)}» — ${r.score >= 90 ? '✔ ¡Perfecto!' : r.score >= 70 ? '≈ Casi: revisa la ortografía.' : '✘ Escúchala otra vez.'}`; reveal(); }; ck.onclick = go; $('#vType').onkeydown = e => { if (e.key === 'Enter') go(); }; setTimeout(() => $('#vType').focus(), 50); }
+  const mic = $('#vMic'); if (mic) mic.onclick = () => { const fb = $('#vFb'); mic.classList.add('rec'); fb.innerHTML = '<span class="live">🎙️ Escuchando…</span>'; listenOnce((said, err, alts) => { mic.classList.remove('rec'); if (err) return fb.innerHTML = `<span class="muted small">${esc(err)}</span>`; const r = checkSpeech(sayText(c.front), alts || [said]); vAnswer = `Dijiste: <span class="heard">${speechWordsHTML(r)}</span> <small>(${r.score} %)</small>`; reveal(); }, t => fb.innerHTML = `<span class="live">🎙️ ${esc(t)}…</span>`); };
+  $$('[data-g]').forEach(b => b.onclick = () => { const own = $('#own') && $('#own').value.trim(); if (own) c.own = own; grade(c, +b.dataset.g); flip = false; vAnswer = null; save(); route(); });
+  $$('[data-pack]').forEach(b => b.onclick = () => { const s = EM.vocabSets.find(x => x.id === b.dataset.pack); let n = 0; s.items.forEach(([en, es, ex, exEs]) => { if (addCard(en, es, { example: ex, exampleEs: exEs, context: s.id + ' · ' + s.title, set: s.id })) n++; }); save(); toast(n ? `${n} palabras añadidas. Empiezan a repasarse hoy.` : 'Ya tenías estas palabras.'); route(); });
+  $$('[data-packplay]').forEach(b => b.onclick = () => { const s = EM.vocabSets.find(x => x.id === b.dataset.packplay); speakChain(s.items.map(i => ({ t: sayText(i[0]) })), 900); });
+  $('#nadd').onclick = () => { const f = $('#nf').value.trim(), m = $('#nm').value.trim(); if (!f || !m) return toast('Expresión y significado son obligatorios'); if (!addCard(f, m, { example: $('#ne').value })) return toast('Ya la tienes'); save(); toast('Añadida'); route(); };
+  $$('[data-del]').forEach(b => b.onclick = () => { if (b.dataset.sure) { S.vocab = S.vocab.filter(v => v.id !== b.dataset.del); save(); route(); } else { b.dataset.sure = 1; b.textContent = '¿Borrar?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '✕'; } }, 2500); } });
+  const vf = $('#vf'); if (vf) vf.oninput = e => { const q = norm(e.target.value); $$('#vt [data-s]').forEach(r => r.classList.toggle('hide', !r.dataset.s.includes(q))); };
+};
+
+// ───────────── Recursos por nivel ─────────────
+const RES_LV = ['A0', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+const resLevel = () => S.settings.resLvl || overallLevel() || 'A1';
+const resFits = (lvl, range) => lvl === 'A0' ? inRange('A1', range) && /A1|A0/.test(String(range)) : inRange(lvl, range);
+const rSec = (id, icon, title, why, items) => items.length ? `<section class="res-sec" id="rs-${id}"><div class="res-sec-h"><span class="res-ic">${icon}</span><div><h2>${title}</h2><p class="small muted">${why}</p></div><span class="pill">${items.length}</span></div><div class="res-grid">${items.join('')}</div></section>` : '';
+const resItem = (title, url, meta, body, extra = '') => `<article class="res-card">${url ? `<a class="res-t" href="${esc(url)}" target="_blank" rel="noopener">${esc(title)} <span aria-hidden="true">↗</span></a>` : `<b class="res-t">${esc(title)}</b>`}${meta ? `<div class="res-meta">${meta}</div>` : ''}${body ? `<p class="small">${body}</p>` : ''}${extra}</article>`;
+const tag = t => t ? `<span class="tag">${esc(t)}</span>` : '';
+V.recursos = () => {
+  const lvl = resLevel(), L = (EM.levels || []).find(x => x.id === (lvl === 'A0' ? 'A1' : lvl));
+  const grammar = L ? L.modules.flatMap(m => m.units.map(u => resItem(u.t, u.bc, tag(m.name) + tag('British Council'), esc((u.lessons || []).join(' · ')), u.yt ? `<a class="small" href="${esc(u.yt)}" target="_blank" rel="noopener">▶ Ver explicación en video ↗</a>` : ''))) : [];
+  const low = lvl === 'A0' || lvl === 'A1', ear = low ? 'A2' : lvl, earNote = low ? ' <b>Son de A2:</b> al principio no entenderás todo y está bien; sirven para acostumbrar el oído.' : '';
+  const mentors = EM.mentors.filter(m => resFits(lvl, m.level)).map(m => resItem(m.name, m.channel, tag(m.level) + tag(m.accent), `<b>${esc(m.specialty)}</b>. ${esc(m.why)}`));
+  const yt = EM.youtube.filter(y => resFits(ear, y.level)).map(y => resItem(y.name, y.url, tag(y.level) + tag(y.accent) + tag(y.cat), `Aprendes: ${esc(y.vocab)}. <i>${esc(y.exercise)}</i>`));
+  const pods = EM.podcasts.filter(p => resFits(ear, p.level)).map(p => resItem(p.name, p.url, tag(p.level) + tag(p.accent) + tag(p.type), esc(p.note)));
+  const read = (EM.readingProgram || []).filter(r => resFits(ear, r.level)).map(r => resItem(r.what, r.url, tag(r.level), ''));
+  const music = EM.music.filter(m => resFits(ear, m.level)).map(m => resItem(m.song + ' — ' + m.artist, 'https://www.youtube.com/watch?v=' + m.id, tag(m.level) + tag(m.register), `Aprendes: ${esc(m.vocab)}. <i>${esc(m.activity)}</i>`));
+  const screen = EM.screen.filter(s => resFits(lvl, s.level)).map(s => resItem(s.title, '', tag(s.level), `${esc(s.lang)}. ${esc(s.note)}`));
+  const books = EM.books.filter(b => resFits(lvl, b.level)).map(b => resItem(b.title, '', tag(b.level), esc(b.why)));
+  const free = [...EM.audiobooks.map(a => resItem(a.name, a.url, '', esc(a.note))), ...EM.tools.map(([n, u]) => resItem(n, u, '', ''))];
+  const total = grammar.length + mentors.length + yt.length + pods.length + read.length + music.length + screen.length + books.length;
+  return `<div class="hero glass slim"><div class="hero-txt"><p class="kicker">BIBLIOTECA ORDENADA</p><h1>Recursos para tu nivel</h1><p class="lead">Solo lo que te sirve ahora. Todo es gratuito, real y verificado: canales oficiales, British Council y materiales de dominio público.</p>
+    <div class="lvl-pick" role="tablist" aria-label="Nivel">${RES_LV.map(x => `<button data-rl="${x}" class="${x === lvl ? 'on' : ''}" role="tab" aria-selected="${x === lvl}">${x}</button>`).join('')}</div>
+    <p class="small muted">${total} recursos para ${lvl}${lvl === 'A0' ? ' (se muestran los de inicio absoluto y A1)' : ''}. Cambia el nivel cuando subas.</p></div>${cube({}, 'think')}</div>
+  <nav class="res-jump">${[['gram', '📘 Gramática', grammar], ['prof', '👩‍🏫 Profesores', mentors], ['yt', '📺 Canales', yt], ['pod', '🎧 Podcasts', pods], ['read', '📖 Lectura', read], ['mus', '🎵 Música', music], ['scr', '🎬 Series', screen], ['book', '📚 Libros', books]].filter(x => x[2].length).map(([id, n]) => `<a href="javascript:void 0" data-jump="rs-${id}">${n}</a>`).join('')}</nav>
+  ${rSec('gram', '📘', 'Gramática del nivel, paso a paso', 'En orden: lee la explicación del British Council, mira el video y haz sus ejercicios.', grammar)}
+  ${rSec('prof', '👩‍🏫', 'Profesores recomendados', 'Elige uno o dos y síguelos; no hace falta verlos a todos.', mentors)}
+  ${rSec('yt', '📺', 'Canales para escuchar inglés real', 'Un video corto al día. Primero sin subtítulos, luego con subtítulos en inglés.' + earNote, yt)}
+  ${rSec('pod', '🎧', 'Podcasts', 'Para el bus, la cocina o caminar. Repite en voz baja lo que oigas.' + earNote, pods)}
+  ${rSec('read', '📖', 'Lectura', 'Lee una vez por la idea general y otra por el detalle. Anota 5 expresiones en tu repaso.', read)}
+  ${rSec('mus', '🎵', 'Música', 'Videos oficiales. Las letras léelas en el propio video o en LyricsTraining.' + earNote, music)}
+  ${rSec('scr', '🎬', 'Series y películas', 'Búscalas en tu plataforma de streaming con audio y subtítulos en inglés.', screen)}
+  ${rSec('book', '📚', 'Libros', 'Busca ediciones graduadas (readers) de tu nivel, o el texto libre en Project Gutenberg.', books)}
+  <details class="panel glass"><summary><b>🧰 Herramientas y bibliotecas gratuitas</b> <span class="small muted">(tests de nivel, correctores, audiolibros)</span></summary><div class="res-grid" style="margin-top:12px">${free.join('')}</div></details>`;
+};
+V.recursos_after = () => {
+  $$('[data-rl]').forEach(b => b.onclick = () => { S.settings.resLvl = b.dataset.rl; save(); route(); });
+  $$('[data-jump]').forEach(a => a.onclick = () => { const t = document.getElementById(a.dataset.jump); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 };
 
 // ───────────── 16–17. READING / WRITING ─────────────

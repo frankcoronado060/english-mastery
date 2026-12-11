@@ -22,7 +22,7 @@ let S;
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { S = blank(); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar: ' + e.message); } };
 
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600); }
+function toast(msg) { const t = $('#toast'); t.innerHTML = (window.EM && EM.Patroclo ? `<span class="pt-mini" aria-hidden="true">${EM.Patroclo.svg('happy')}</span>` : '') + `<span>${String(msg).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</span>`; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600); }
 
 // ───────────── Voz (TTS) ─────────────
 // Causa del problema anterior: el navegador solo tenía voces en español (es-MX). Al no encontrar voz inglesa,
@@ -137,14 +137,46 @@ function wireRecorders(root = document) {
 }
 
 // Reconocimiento de voz (para leer en voz alta)
-function listenOnce(cb) {
+function listenOnce(cb, onInterim) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) return cb(null, 'Tu navegador no permite reconocimiento de voz. Usa Chrome o evalúate con la rúbrica.');
-  const r = new SR(); r.lang = ACC() === 'gb' ? 'en-GB' : 'en-US'; r.interimResults = false; r.maxAlternatives = 3;
-  r.onresult = e => cb(e.results[0][0].transcript, null, [...e.results[0]].map(x => x.transcript));
-  r.onerror = e => cb(null, 'Reconocimiento de voz no disponible (' + e.error + '). Evalúate con la rúbrica.');
-  r.start();
+  if (!SR) return cb(null, 'Este navegador no reconoce la voz. Abre la app en Chrome o Edge (en el móvil, Chrome).');
+  const r = new SR(); r.lang = ACC() === 'gb' ? 'en-GB' : 'en-US'; r.interimResults = !!onInterim; r.maxAlternatives = 5; r.continuous = false;
+  let got = false, done = false; const finish = (a, b, c) => { if (done) return; done = true; clearTimeout(t); cb(a, b, c); };
+  r.onresult = e => {
+    const res = e.results[e.results.length - 1];
+    if (!res.isFinal) { onInterim && onInterim(res[0].transcript); return; }
+    got = true; finish(res[0].transcript, null, [...res].map(x => x.transcript));
+  };
+  const ERR = { 'not-allowed': 'Necesito permiso para usar el micrófono: pulsa el candado de la barra de direcciones y permite el micrófono.', 'service-not-allowed': 'Necesito permiso para usar el micrófono.', 'no-speech': 'No te escuché. Pulsa y habla enseguida, un poco más fuerte y cerca del micrófono.', 'audio-capture': 'No encuentro ningún micrófono conectado.', network: 'El reconocimiento de voz necesita internet. Revisa tu conexión.', aborted: 'Se detuvo la escucha. Inténtalo otra vez.' };
+  r.onerror = e => finish(null, ERR[e.error] || 'No se pudo usar el reconocimiento de voz (' + e.error + ').');
+  r.onend = () => { if (!got) finish(null, ERR['no-speech']); };
+  const t = setTimeout(() => { try { r.stop(); } catch { } }, 9000);
+  try { r.start(); } catch (e) { finish(null, 'El micrófono está ocupado. Espera un segundo y vuelve a intentarlo.'); }
 }
+// Comparación tolerante: contracciones, números, mayúsculas y pequeñas diferencias de pronunciación cuentan como "casi".
+const CONTR = { "i'm": 'i am', "you're": 'you are', "we're": 'we are', "they're": 'they are', "it's": 'it is', "he's": 'he is', "she's": 'she is', "what's": 'what is', "that's": 'that is', "there's": 'there is', "where's": 'where is', "how's": 'how is', "let's": 'let us', "don't": 'do not', "doesn't": 'does not', "didn't": 'did not', "can't": 'can not', "cannot": 'can not', "won't": 'will not', "isn't": 'is not', "aren't": 'are not', "wasn't": 'was not', "i'll": 'i will', "you'll": 'you will', "i've": 'i have', "i'd": 'i would', "wanna": 'want to', "gonna": 'going to' };
+const NUMW = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' '), TENW = { 20: 'twenty', 30: 'thirty', 40: 'forty', 50: 'fifty', 60: 'sixty', 70: 'seventy', 80: 'eighty', 90: 'ninety' };
+const numWords = n => n < 20 ? NUMW[n] : n === 100 ? 'one hundred' : n % 10 ? TENW[n - n % 10] + ' ' + NUMW[n % 10] : TENW[n];
+function speechWords(t) {
+  let x = String(t).toLowerCase().replace(/[’‘]/g, "'").replace(/-/g, ' ').replace(/[^a-z0-9' ]/g, ' ');
+  return x.split(/\s+/).filter(Boolean).flatMap(w => { if (CONTR[w]) return CONTR[w].split(' '); if (/^\d+$/.test(w)) { const n = +w; return n <= 100 ? numWords(n).split(' ') : w.split('').map(d => NUMW[+d]); } return [w.replace(/'s$/, '').replace(/'/g, '')]; }).map(w => w === 'oh' ? 'zero' : w);
+}
+function lev(a, b) { const d = Array(b.length + 1).fill(0).map((_, i) => i); for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const tmp = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = tmp; } } return d[b.length]; }
+const wSim = (a, b) => a === b ? 1 : 1 - lev(a, b) / Math.max(a.length, b.length);
+function checkSpeech(target, alts) {
+  const tw = speechWords(target); let best = null;
+  for (const said of alts.filter(Boolean)) {
+    const sw = speechWords(said), m = tw.length, n = sw.length;
+    const dp = Array(m + 1).fill(0).map(() => Array(n + 1).fill(0));
+    for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) { const sim = wSim(tw[i - 1], sw[j - 1]); const v = sim === 1 ? 1 : sim >= 0.7 ? 0.7 : 0; dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1], v ? dp[i - 1][j - 1] + v : 0); }
+    const st = Array(m).fill('miss'); let i = m, j = n;
+    while (i > 0 && j > 0) { const sim = wSim(tw[i - 1], sw[j - 1]); const v = sim === 1 ? 1 : sim >= 0.7 ? 0.7 : 0; if (v && dp[i][j] === dp[i - 1][j - 1] + v) { st[i - 1] = v === 1 ? 'ok' : 'near'; i--; j--; } else if (dp[i - 1][j] >= dp[i][j - 1]) i--; else j--; }
+    const score = Math.round(dp[m][n] / Math.max(m, 1) * 100);
+    if (!best || score > best.score) best = { score, heard: said, words: tw.map((w, k) => ({ w, st: st[k] })) };
+  }
+  return best || { score: 0, heard: '', words: tw.map(w => ({ w, st: 'miss' })) };
+}
+const speechWordsHTML = r => r.words.map(x => `<span class="w-${x.st === 'ok' ? 'ok' : x.st === 'near' ? 'near' : 'ko'}">${esc(x.w)}</span>`).join(' ');
 // Similitud por palabras (LCS)
 function wordScore(target, said) {
   const a = norm(target).split(' '), b = norm(said).split(' ');
@@ -250,7 +282,7 @@ function addCard(front, meaning, extra = {}) {
 
 // ───────────── Navegación ─────────────
 const NAV = [
-  ['hoy', 'Hoy', '☀️'], ['camino', 'Mi camino', '🗺️'], ['pronuncia', 'Pronunciación', '🗣️'], ['vocabulary', 'Repaso', '🗂'], ['assess', 'Evaluaciones', '🎯'], ['progress', 'Mi progreso', '📈'],
+  ['hoy', 'Hoy', '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'], ['camino', 'Mi camino', '<svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>'], ['pronuncia', 'Pronunciación', '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>'], ['vocabulary', 'Repaso', '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/></svg>'], ['assess', 'Evaluaciones', '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></svg>'], ['progress', 'Mi progreso', '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>'],
 ];
 function renderNav(active) {
   let n = 0;
@@ -272,6 +304,8 @@ function route() {
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
+document.addEventListener('DOMContentLoaded', () => { const bp = $('#brandPt'); if (bp) bp.innerHTML = EM.Patroclo.svg('happy'); });
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) document.addEventListener('pointermove', e => { const sc = e.target.closest && e.target.closest('.hero'); const el = sc && sc.querySelector('[data-tilt]'); if (!el) return; const r = sc.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5; el.style.transform = `rotateY(${x * 16}deg) rotateX(${-y * 10}deg)`; });
 const accentToggle = () => `<div class="acc-toggle" role="group" aria-label="Acento de la voz"><button data-acc="us" class="${ACC() === 'us' ? 'on' : ''}" aria-pressed="${ACC() === 'us'}">Americano · EE. UU.</button><button data-acc="gb" class="${ACC() === 'gb' ? 'on' : ''}" aria-pressed="${ACC() === 'gb'}">Británico · R. Unido</button></div>`;
 const syncAccent = () => { document.body.classList.toggle('acc-gb', ACC() === 'gb'); $$('[data-acc]').forEach(b => { const on = b.dataset.acc === ACC(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); };
 document.addEventListener('change', e => { if (e.target.id === 'letEx') { S.settings.letterEx = e.target.checked; save(); toast(e.target.checked ? 'Ahora cada letra suena con su palabra de ejemplo.' : 'Ahora cada letra suena sola.'); } });
@@ -829,7 +863,7 @@ function wireDrills(root) {
     if (el.dataset.mr != null) { if (d.sel == null || el.classList.contains('done')) return; const l = box.querySelector(`[data-ml="${d.sel}"]`); if (+el.dataset.mr === d.sel) { l.classList.add('done'); el.classList.add('done'); l.classList.remove('sel'); d.res[d.sel] = true; d.sel = null; drillFinish(key); } else { d.miss = (d.miss || 0) + 1; el.classList.add('shake'); setTimeout(() => el.classList.remove('shake'), 400); } return; }
     if (el.dataset.ord != null) { (d.seq ||= []).push(+el.dataset.ord); el.disabled = true; box.querySelector('.ord-out').insertAdjacentHTML('beforeend', `<li>${esc(d.lines[+el.dataset.ord])}</li>`); if (d.seq.length === d.lines.length) { const ok = d.seq.every((v, i) => v === i); d.res[0] = ok; box.querySelector('.ord-out').classList.add(ok ? 'ok' : 'ko'); if (!ok) { box.querySelector('.ord-out').insertAdjacentHTML('afterend', `<div class="small fb-bad">Orden correcto: ${d.lines.map((l, i) => `${i + 1}. ${esc(l)}`).join(' · ')}</div>`); (d.errs ||= []).push({ q: 'Ordenar la conversación', your: '—', right: d.lines.join(' / ') }); } drillFinish(key); } return; }
     if (el.dataset.ordReset != null) { if (0 in d.res) return; d.seq = []; box.querySelector('.ord-out').innerHTML = ''; box.querySelectorAll('[data-ord]').forEach(b => b.disabled = false); return; }
-    if (el.dataset.mic != null) { const row = el.closest('.dr-row'), i = +row.dataset.i; const fb = row.querySelector('.dr-fb'); fb.textContent = 'Escuchando… habla ahora'; el.classList.add('rec'); listenOnce((said, err) => { el.classList.remove('rec'); if (err) { fb.textContent = 'Micrófono no disponible aquí: dilo en voz alta y pulsa "Lo dije bien".'; return; } const sc = wordScore(d.items[i], said); const ok = sc >= 0.7; fb.innerHTML = `${ok ? '✔' : '↻'} Te entendí: "<i>${esc(said)}</i>" (${Math.round(sc * 100)} %)${ok ? '' : ' — inténtalo otra vez'}`; if (ok || i in d.res) { d.res[i] = d.res[i] || ok; row.classList.add('ok'); drillFinish(key); } }); return; }
+    if (el.dataset.mic != null) { const row = el.closest('.dr-row'), i = +row.dataset.i; const fb = row.querySelector('.dr-fb'); fb.innerHTML = '<span class="live">🎙️ Escuchando… habla ahora</span>'; el.classList.add('rec'); listenOnce((said, err, alts) => { el.classList.remove('rec'); if (err) { fb.textContent = err + ' También puedes decirlo en voz alta y pulsar "Lo dije bien".'; return; } const r = checkSpeech(d.items[i], alts || [said]); const sc = r.score / 100; const ok = sc >= 0.7; fb.innerHTML = `${ok ? '✔' : '↻'} <span class="heard">${speechWordsHTML(r)}</span> <small>(${r.score} %)</small>${ok ? '' : ' <small>Las palabras en rojo no se entendieron: escucha el modelo 🐢 y repite.</small>'}`; if (ok || i in d.res) { d.res[i] = d.res[i] || ok; row.classList.add('ok'); drillFinish(key); } }, t => fb.innerHTML = `<span class="live">🎙️ ${esc(t)}…</span>`); return; }
     if (el.dataset.self != null) { const row = el.closest('.dr-row'), i = +row.dataset.i; if (!(i in d.res)) { d.res[i] = true; row.classList.add('ok'); row.querySelector('.dr-fb').textContent = '✔ Autoevaluado'; drillFinish(key); } return; }
   };
 }
@@ -895,7 +929,8 @@ function evalHTML(L, d) {
     <div id="evalOut"></div>`;
 }
 function ringSVG(pct, size = 120) { const r = size / 2 - 9, c = 2 * Math.PI * r; return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><defs><linearGradient id="rg" x1="0" x2="1"><stop offset="0" stop-color="#5eead4"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="ring-bg"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="ring-fg" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct / 100)}"/><text x="50%" y="50%" dominant-baseline="central" text-anchor="middle">${pct}%</text></svg>`; }
-function cube() { return `<div class="scene3d" aria-hidden="true"><div class="cube"><span class="f1">A</span><span class="f2">B</span><span class="f3">C</span><span class="f4">Hi</span><span class="f5">1</span><span class="f6">♪</span></div><i class="orb o1"></i><i class="orb o2"></i><i class="orb o3"></i></div>`; }
+function cube(ctx = {}, mood = 'happy') { return `<div class="patro-scene" data-tilt><div class="pt-bubble" role="status">${esc(EM.Patroclo.message(ctx))}</div>${EM.Patroclo.svg(mood)}</div>`; }
+const patroMini = (mood = 'happy') => `<span class="pt-mini" aria-hidden="true">${EM.Patroclo.svg(mood)}</span>`;
 
 V.hoy = arg => {
   const cur = pathDay(), d = +arg || cur, L = EM.lessons[d], info = pathInfo(d);
@@ -914,7 +949,7 @@ V.hoy = arg => {
       <div class="hero-acc"><small>Voz de la clase:</small>${accentToggle()}</div>
       <ul class="goals">${L.goals.map(g => `<li>${esc(g)}</li>`).join('')}</ul>
       ${cs !== 'done' && !st.finished ? `<button class="cta" data-scene="${cs}">${doneN ? '▶ Continuar donde lo dejaste' : '▶ Empezar la clase'}</button>` : ''}</div>
-    <div class="hero-side">${ringSVG(pct)}<small>${doneN}/${order.length} actividades · faltan ~${left} min</small></div>${cube()}</div>
+    <div class="hero-side">${ringSVG(pct)}<small>${doneN}/${order.length} actividades · faltan ~${left} min</small></div>${cube({ pct, passed: st.passed, dayN: d, streak: streak() }, st.passed ? 'party' : pct ? 'happy' : 'happy')}</div>
     <div class="today-cards">
       <div class="tc glass"><span class="tc-k">Tu mentor de hoy</span><b>${esc(L.mentor.name)}</b><small>${esc(L.mentor.accent)} · ${esc(L.mentor.style)}</small>${link(L.mentor.url, 'Su canal')}</div>
       <div class="tc glass"><span class="tc-k">Tu canción de hoy</span><b>${esc(L.song.title)}</b><small>${esc(L.song.artist)}</small><button class="linkbtn" data-scene="song">Ir a la actividad musical →</button></div>
@@ -957,7 +992,7 @@ V.hoy_after = arg => {
     let ok = 0, n = 0; ek.forEach(x => { const v = Object.values(DR[x].res); ok += v.filter(Boolean).length; n += v.length; (st.errs ||= []).unshift(...(DR[x].errs || [])); });
     const score = Math.round(ok / n * 100); st.evalScore = score; st.passed = score >= L.eval.pass; (st.scores ||= []).push({ date: today(), score });
     pKeep(d, st);
-    $('#evalOut').innerHTML = `<div class="result ${st.passed ? 'pass' : 'fail'}"><div class="big">${score} %</div><div>${st.passed ? `<b>¡Aprobado!</b> Desbloqueaste el día ${d + 1}.` : `<b>Aún no.</b> Necesitas ${L.eval.pass} %. Repasa las respuestas en rojo y vuelve a intentarlo.`}</div><button class="cta sm" data-go-sum>Ver mi resumen →</button></div>`;
+    $('#evalOut').innerHTML = `<div class="result ${st.passed ? 'pass' : 'fail'}">${patroMini(st.passed ? 'party' : 'sad')}<div class="big">${score} %</div><div>${st.passed ? `<b>¡Aprobado!</b> Desbloqueaste el día ${d + 1}.` : `<b>Aún no.</b> Necesitas ${L.eval.pass} %. Repasa las respuestas en rojo y vuelve a intentarlo.`}</div><button class="cta sm" data-go-sum>Ver mi resumen →</button></div>`;
     if (st.passed) burst($('#evalOut'));
     $('[data-go-sum]').onclick = () => { curScene[d] = 'done'; route(); };
   };
@@ -979,8 +1014,9 @@ V.hoy_after = arg => {
 function burst(el) {
   if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const r = el.getBoundingClientRect(), box = document.createElement('div'); box.className = 'burst'; box.style.left = (r.left + r.width / 2) + 'px'; box.style.top = (r.top + r.height / 2) + 'px';
-  for (let i = 0; i < 16; i++) { const p = document.createElement('i'); const a = i / 16 * Math.PI * 2; p.style.setProperty('--x', Math.cos(a) * (50 + Math.random() * 40) + 'px'); p.style.setProperty('--y', Math.sin(a) * (50 + Math.random() * 40) + 'px'); p.style.background = ['#5eead4', '#a78bfa', '#fcd34d', '#f9a8d4'][i % 4]; box.appendChild(p); }
+  for (let i = 0; i < 16; i++) { const p = document.createElement('i'); const a = i / 16 * Math.PI * 2; p.style.setProperty('--x', Math.cos(a) * (50 + Math.random() * 40) + 'px'); p.style.setProperty('--y', Math.sin(a) * (50 + Math.random() * 40) + 'px'); p.style.background = ['#6fd08c', '#f4c95d', '#ff8a5c', '#a78bfa', '#fcd34d', '#f9a8d4'][i % 4]; box.appendChild(p); }
   document.body.appendChild(box); setTimeout(() => box.remove(), 900);
+  const pop = document.createElement('div'); pop.className = 'pt-pop'; pop.setAttribute('aria-hidden', 'true'); pop.innerHTML = EM.Patroclo.svg('party'); document.body.appendChild(pop); setTimeout(() => pop.remove(), 2200);
 }
 
 // ── MI CAMINO: mapa A0 → C1 Pro y los 90 días
@@ -1048,7 +1084,7 @@ function wireGuided() {
     toast('¡Clase completada!'); setTimeout(() => location.hash = key.startsWith('d') ? '#/hoy/' + (+key.slice(1) + 1) : '#/nivel/' + unitInfo(unitId).L.id, 900);
   };
 }
-V.unidad = id => { const ui = unitInfo(id); if (!ui) return '<h1>Unidad no encontrada</h1>'; return `<p><a href="#/nivel/${ui.L.id}">← Nivel ${ui.L.id}</a></p>` + guidedHTML('u' + id, id, ui.u[1], ''); };
+V.unidad = id => { const ui = unitInfo(id); if (!ui) return '<h1>Unidad no encontrada</h1>'; return `<p><a href="#/nivel/${ui.L.id}">← Nivel ${ui.L.id}</a></p>` + guidedHTML('u' + id.replace(/\W/g, '_'), id, ui.u[1], ''); };
 V.unidad_after = () => wireGuided();
 
 V.nivel = id => {
@@ -1080,7 +1116,7 @@ V.examen_after = id => {
     const pct = Math.round(ok / items.length * 100), st = examState()[id] ||= { best: 0, tries: 0 };
     st.tries++; st.last = pct; st.lastDate = today(); if (pct > st.best) { st.best = pct; st.date = today(); }
     (S.assess ||= []).push({ date: today(), kind: 'Examen ' + id, score: pct }); save();
-    $('#examOut').innerHTML = `<div class="result ${pct >= EM.examPass ? 'pass' : 'fail'}"><span class="big">${pct} %</span><div>${pct >= EM.examPass ? `<b>¡Aprobado!</b> Superaste el examen final del nivel ${esc(id)}.<br><a class="cta sm" href="#/diploma/${id}">🎓 Obtener mi diploma</a>` : `<b>Aún no.</b> Necesitas ${EM.examPass} %. Revisa las respuestas en rojo, repasa las unidades del nivel y vuelve a intentarlo.`}</div></div>`;
+    $('#examOut').innerHTML = `<div class="result ${pct >= EM.examPass ? 'pass' : 'fail'}">${patroMini(pct >= EM.examPass ? 'party' : 'sad')}<span class="big">${pct} %</span><div>${pct >= EM.examPass ? `<b>¡Aprobado!</b> Superaste el examen final del nivel ${esc(id)}.<br><a class="cta sm" href="#/diploma/${id}">🎓 Obtener mi diploma</a>` : `<b>Aún no.</b> Necesitas ${EM.examPass} %. Revisa las respuestas en rojo, repasa las unidades del nivel y vuelve a intentarlo.`}</div></div>`;
     if (pct >= EM.examPass) burst(b); b.disabled = true; $$('#examBox input').forEach(x => x.disabled = true);
   };
 };
@@ -1139,11 +1175,9 @@ V.pronuncia_after = () => {
     listenOnce((said, err, alts) => {
       b.classList.remove('rec');
       if (err) return out.innerHTML = `<span class="muted">${esc(err)}</span>`;
-      const tgt = it.t, best = (alts && alts.length ? alts : [said]).reduce((a, x) => wordScore(tgt, x) > wordScore(tgt, a) ? x : a);
-      const heard = norm(best).split(' '), sc = Math.round(wordScore(tgt, best) * 100);
-      const words = tgt.split(/\s+/).map(w => { const ok = heard.includes(norm(w)) || (norm(w) === 'thirteen' && heard.includes('13')) || (norm(w) === 'thirty' && heard.includes('30')); return `<span class="${ok ? 'w-ok' : 'w-ko'}">${esc(w)}</span>`; }).join(' ');
-      out.innerHTML = `<div class="pl-res"><span class="score-pill ${sc >= 80 ? 'good' : sc >= 50 ? 'mid' : 'low'}">${sc} %</span> Entendí: «${esc(best)}»</div><div class="pl-words">${words}</div><p class="small muted">${sc >= 80 ? '¡Muy bien! Un oyente nativo te entendería.' : 'Las palabras en rojo no se reconocieron: escucha el modelo lento, revisa el consejo 💡 y vuelve a intentarlo.'} El reconocimiento mide si se te entiende; no evalúa tu acento ni la entonación.</p>`;
-    });
+      const r = checkSpeech(it.t, alts && alts.length ? alts : [said]), sc = r.score;
+      out.innerHTML = `<div class="pl-res">${patroMini(sc >= 80 ? 'party' : sc >= 50 ? 'think' : 'sad')}<span class="score-pill ${sc >= 80 ? 'good' : sc >= 50 ? 'mid' : 'low'}">${sc} %</span> Entendí: «${esc(r.heard)}»</div><div class="pl-words">${speechWordsHTML(r)}</div><p class="small muted">${sc >= 80 ? '¡Muy bien! Un oyente nativo te entendería.' : 'Verde: bien. Amarillo: casi (revisa ese sonido). Rojo: no se entendió. Escucha el modelo lento, lee el consejo 💡 y vuelve a intentarlo.'} El reconocimiento mide si se te entiende; no evalúa tu acento.</p>`;
+    }, t => out.innerHTML = `<span class="live">🎙️ ${esc(t)}…</span>`);
   });
   $$('[data-plrec]').forEach(b => b.onclick = async () => {
     const i = +b.dataset.plrec, c = card(i), out = c.querySelector('.pl-out');

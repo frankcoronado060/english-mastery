@@ -38,7 +38,12 @@ EM.pathLevels = [
   ['C1.1', 'Inversión completa'], ['C1.2', 'Elipsis y sustitución'], ['C1.3', 'Irrealidad y subjuntivo'], ['C1.4', 'Probabilidad matizada'],
   ['C1.5', 'Nominalización'], ['C1.6', 'Fronting y cohesión avanzada'], ['C1.7', 'Léxico C1'], ['C1.8', 'Registro y cortesía'],
   ['C1.9', 'Lectura crítica'], ['C1.10', 'Escritura C1'], ['C1.11', 'Speaking C1'], ['C1.12', 'Examen C1 Advanced (opcional)'] ] },
- { id: 'PRO', name: 'C1 Pro · Profesional', hours: '≈ 80–120 h', color: '#fcd34d', units: [
+ { id: 'C2', name: 'Maestría', hours: '≈ +250 h', color: '#fb923c', units: [
+  ['C2.1', 'Humor, ironía y sarcasmo', 'Entender y usar el humor y la ironía en series, prensa y conversaciones.'], ['C2.2', 'Referencias culturales', 'Captar alusiones a historia, literatura y cine anglosajón.'],
+  ['C2.3', 'Significado implícito', 'Leer entre líneas y atenuar con precisión (hedging).'], ['C2.4', 'Escucha a velocidad nativa', 'Entender radio, debates y acentos regionales sin apoyo.'],
+  ['C2.5', 'Speaking sofisticado y persuasión', 'Improvisar y persuadir con fluidez y matices finos.'], ['C2.6', 'Adaptación a la audiencia', 'Explicar la misma idea a un niño, un cliente, un inversor y un experto.'],
+  ['C2.7', 'Resumen y síntesis', 'Sintetizar 2–3 fuentes reconstruyendo sus argumentos.'], ['C2.8', 'Examen C2 Proficiency (opcional)', 'Preparar el examen oficial C2 de Cambridge.'] ] },
+ { id: 'PRO', name: 'C1 Pro · Profesional (especialización)', hours: '≈ 80–120 h', color: '#fcd34d', units: [
   ['P.1', 'Escritura profesional'], ['P.2', 'Reuniones y moderación'], ['P.3', 'Presentaciones y pitch'], ['P.4', 'Negociación y persuasión'],
   ['P.5', 'Ventas y objeciones'], ['P.6', 'Networking y entrevistas'], ['P.7', 'Liderazgo y conversaciones difíciles'], ['P.8', 'El inglés de tu sector'] ] },
 ];

@@ -23,3 +23,6 @@ EM.pronLab = [
   { t: 'thirteen, thirty', ipa: ['ˌθɝːˈtiːn, ˈθɝːti', 'ˌθɜːˈtiːn, ˈθɜːti'], syl: 'thir·TEEN / THIR·ty', snd: 'acento que cambia el número', tip: 'La diferencia está en el golpe: thirTEEN (al final, ee larga) y THIRty (al principio). En EE. UU. la t de thirty suena casi como r suave.' },
   { t: 'Can you repeat, please?', ipa: ['kən jə rɪˈpiːt pliːz', 'kən jə rɪˈpiːt pliːz'], segs: ['Can you', 'repeat,', 'please?'], snd: 'r inglesa', tip: '"Can" es débil: "kən". re-PEAT con el golpe en la segunda sílaba y la r sin vibrar. La s de please suena como z.' },
 ];
+
+// Palabra de ejemplo para distinguir letras parecidas (M de milk, N de nose)
+EM.letterEx = {"A": "apple", "B": "boy", "C": "cat", "D": "dog", "E": "egg", "F": "fish", "G": "girl", "H": "hat", "I": "ice", "J": "juice", "K": "king", "L": "lemon", "M": "milk", "N": "nose", "O": "orange", "P": "pen", "Q": "queen", "R": "red", "S": "sun", "T": "tea", "U": "uniform", "V": "van", "W": "water", "X": "x-ray", "Y": "yellow", "Z": "zoo"};

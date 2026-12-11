@@ -267,13 +267,14 @@ function route() {
   $('#main').innerHTML = fn(arg) || '';
   (V[view + '_after'] || (() => {}))(arg);
   wireRecorders($('#main')); syncAccent();
-  $$('[data-say]').forEach(b => b.onclick = () => speak(b.dataset.say, +(b.dataset.rate || 0.95)));
+  $$('[data-say]').forEach(b => b.onclick = () => speak(S.settings.letterEx && b.dataset.ex ? b.dataset.ex : b.dataset.say, +(b.dataset.rate || 0.95)));
   $$('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText($(b.dataset.copy).textContent).then(() => toast('Copiado. Pégalo en ChatGPT, Claude o Gemini.')); });
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
 const accentToggle = () => `<div class="acc-toggle" role="group" aria-label="Acento de la voz"><button data-acc="us" class="${ACC() === 'us' ? 'on' : ''}" aria-pressed="${ACC() === 'us'}">Americano · EE. UU.</button><button data-acc="gb" class="${ACC() === 'gb' ? 'on' : ''}" aria-pressed="${ACC() === 'gb'}">Británico · R. Unido</button></div>`;
 const syncAccent = () => { document.body.classList.toggle('acc-gb', ACC() === 'gb'); $$('[data-acc]').forEach(b => { const on = b.dataset.acc === ACC(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); };
+document.addEventListener('change', e => { if (e.target.id === 'letEx') { S.settings.letterEx = e.target.checked; save(); toast(e.target.checked ? 'Ahora cada letra suena con su palabra de ejemplo.' : 'Ahora cada letra suena sola.'); } });
 document.addEventListener('click', e => { const b = e.target.closest('[data-acc]'); if (!b) return; S.settings.accent = b.dataset.acc; save(); syncAccent(); toast('Voz en ' + ACC_NAME[ACC()] + '. Se mantiene en todas las lecciones hasta que la cambies.'); speak('Hello! Z. Schedule.'); });
 
 // ───────────── 1. DASHBOARD ─────────────
@@ -859,7 +860,7 @@ function sceneBody(L, s, d, st) {
   }
   if (s.kind === 'teach') {
     h += `<p class="lead">${esc(s.intro)}</p>`;
-    if (s.groups) h += `<div class="groups">${s.groups.map(([snd, letters]) => `<div class="grp"><div class="grp-s">${esc(snd)}</div><div class="tiles">${letters.split('').map(c => `<button class="tile" data-say="${c}" data-rate="0.8">${c}</button>`).join('')}</div></div>`).join('')}</div>`;
+    if (s.groups) h += `<label class="ex-toggle"><input type="checkbox" id="letEx" ${S.settings.letterEx ? 'checked' : ''}> Escuchar cada letra con una palabra de ejemplo (M de <i>milk</i>, N de <i>nose</i>): ayuda a distinguir letras parecidas</label><div class="groups">${s.groups.map(([snd, letters]) => `<div class="grp"><div class="grp-s">${esc(snd)}</div><div class="tiles">${letters.split('').map(c => `<button class="tile" data-say="${c}" data-ex="${c}, as in ${(EM.letterEx || {})[c] || ''}." data-rate="0.8">${c}<small>${(EM.letterEx || {})[c] || ''}</small></button>`).join('')}</div></div>`).join('')}</div>`;
     if (s.pairs) h += `<div class="pairs">${s.pairs.map(([a, b, letter]) => `<div class="pair"><span class="pair-l">${letter}</span><button class="wbtn" data-say="${a}">🔊 ${a}</button><button class="wbtn" data-say="${b}">🔊 ${b}</button></div>`).join('')}</div>`;
     if (s.phrases) h += s.phrases.map(([cat, list]) => `<div class="phr-cat"><div class="phr-h">${esc(cat)}</div>${list.map(([en, es]) => `<div class="phr">${sayBtn(en.replace(/\s*\/\s*/g, ' '))}<b>${esc(en)}</b><span>${esc(es)}</span></div>`).join('')}</div>`).join('');
     if (s.tips) h += `<div class="tipbox">${s.tips.map(t => `<p>💡 ${esc(t)}</p>`).join('')}</div>`;
@@ -898,9 +899,7 @@ function cube() { return `<div class="scene3d" aria-hidden="true"><div class="cu
 
 V.hoy = arg => {
   const cur = pathDay(), d = +arg || cur, L = EM.lessons[d], info = pathInfo(d);
-  if (d > cur) return `<div class="hero glass"><div><p class="kicker">DÍA ${d}</p><h1>🔒 ${esc(info ? info[1] : 'Día ' + d)}</h1><p class="lead">Este día se desbloquea cuando apruebes el día ${d - 1}. Cada día se construye sobre el anterior.</p><a class="cta" href="#/hoy/${cur}">Ir a mi día actual (día ${cur}) →</a></div></div>`;
-  if (!L) return `<div class="hero glass"><div class="hero-txt"><p class="kicker">DÍA ${d} · ${info ? info[2] : ''}</p><h1>${esc(info ? info[1] : 'Día ' + d)}</h1><p class="lead">Esta clase se está preparando y verificando (videos reales, canción, ejercicios). Mientras tanto, no pierdas el ritmo:</p>
-    <div class="quick"><a class="qcard" href="#/vocabulary"><span>🗂</span><b>Repasa tus tarjetas</b><small>${dueCards().length} pendientes</small></a><a class="qcard" href="#/hoy/${d - 1}"><span>🔁</span><b>Repite el día ${d - 1}</b><small>Sube tu nota y fija lo aprendido</small></a><a class="qcard" href="#/camino"><span>🗺️</span><b>Mira tu camino</b><small>Qué viene después</small></a></div></div>${cube()}</div>`;
+  if (!L) return info ? guidedHTML('d' + d, info[2], info[1], info[3]) : '<h1>Día no encontrado</h1>';
   const st = pState(d), sc = st.sc || {};
   const order = [...L.scenes.map(s => s.id), 'eval'];
   const doneN = order.filter(id => id === 'eval' ? st.passed : sc[id]?.done).length;
@@ -944,7 +943,7 @@ function summaryHTML(L, d, st) {
 V.hoy_after = arg => {
   const cur = pathDay(), d = +arg || cur, L = EM.lessons[d];
   if (!arg) history.replaceState(null, '', '#/hoy/' + d); // fija el día en la URL para no saltar al siguiente al aprobar
-  if (!L || d > cur) return;
+  if (!L) return wireGuided();
   const st = pState(d); st.sc ||= {};
   const main = $('#main'); wireDrills(main);
   $$('[data-scene]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); if (b.dataset.retry != null) { st.evalScore = null; st.passed = false; } curScene[d] = b.dataset.scene; route(); }));
@@ -989,14 +988,128 @@ V.camino = () => {
   const cur = pathDay();
   const lvlOf = u => (EM.pathLevels.find(L => L.units.some(x => x[0] === u)) || {}).id;
   const curUnit = (pathInfo(cur) || [])[2];
-  return `<div class="hero glass slim"><div class="hero-txt"><p class="kicker">MI CAMINO</p><h1>De cero absoluto a C1 Pro</h1><p class="lead">Cada nivel tiene unidades con objetivos, prerrequisitos y pruebas. Una unidad se desbloquea cuando dominas la anterior: completar no es lo mismo que dominar.</p></div>${cube()}</div>
+  return `<div class="hero glass slim"><div class="hero-txt"><p class="kicker">MI CAMINO</p><h1>De cero absoluto a C2</h1><p class="lead">Todos los niveles están abiertos, del A0 al C2 (el más alto del Marco Común Europeo), más la especialización C1 Pro. Te recomendamos seguir el orden: cada unidad se apoya en la anterior. Cada nivel termina con un examen final y, si lo apruebas, con tu diploma.</p></div>${cube()}</div>
   <div class="levels">${EM.pathLevels.map(L => { const units = L.units; const idxCur = units.findIndex(u => u[0] === curUnit); const lvlCurIdx = EM.pathLevels.findIndex(x => x.id === lvlOf(curUnit)); const myIdx = EM.pathLevels.indexOf(L);
-    return `<div class="lvl glass" style="--c:${L.color}"><div class="lvl-h"><span class="lvl-badge">${L.id === 'PRO' ? 'PRO' : L.id}</span><div><b>${esc(L.name)}</b><small>${esc(L.hours)} · ${units.length} unidades</small></div></div>
-      <div class="units">${units.map((u, i) => { const st = myIdx < lvlCurIdx || (myIdx === lvlCurIdx && i < idxCur) ? 'done' : (myIdx === lvlCurIdx && i === idxCur) ? 'cur' : 'lock'; return `<div class="unit ${st}" title="${esc(u[2] || '')}"><span>${st === 'done' ? '✓' : st === 'cur' ? '●' : '🔒'}</span><div><b>${u[0]} · ${esc(u[1])}</b>${u[2] ? `<small>${esc(u[2])}</small>` : ''}${i > 0 ? `<small class="pre">Requiere: ${units[i - 1][0]}</small>` : myIdx > 0 ? `<small class="pre">Requiere: prueba de nivel ${EM.pathLevels[myIdx - 1].id}</small>` : ''}</div></div>`; }).join('')}</div></div>`; }).join('')}</div>
+    return `<div class="lvl glass" style="--c:${L.color}"><div class="lvl-h"><a class="lvl-badge" href="#/nivel/${L.id}">${L.id === 'PRO' ? 'PRO' : L.id}</a><div><b>${esc(L.name)}</b><small>${esc(L.hours)} · ${units.length} unidades</small></div></div>
+      <div class="units">${units.map((u, i) => { const st = UNITS()[u[0]]?.passed || myIdx < lvlCurIdx || (myIdx === lvlCurIdx && i < idxCur) ? 'done' : (myIdx === lvlCurIdx && i === idxCur) ? 'cur' : 'todo'; return `<a class="unit ${st}" href="#/unidad/${u[0]}" title="${esc(u[2] || '')}"><span>${st === 'done' ? '✓' : st === 'cur' ? '●' : '○'}</span><div><b>${u[0]} · ${esc(u[1])}</b>${u[2] ? `<small>${esc(u[2])}</small>` : ''}${i > 0 ? `<small class="pre">Recomendado antes: ${units[i - 1][0]}</small>` : ''}</div></a>`; }).join('')}</div><div class="row" style="margin-top:10px"><a class="btn sm" href="#/nivel/${L.id}">Abrir nivel ${L.id}</a><a class="btn sm" href="#/examen/${L.id}">📝 Examen</a>${examState()[L.id]?.best >= EM.examPass ? `<a class="btn sm ok" href="#/diploma/${L.id}">🎓 Diploma</a>` : ''}</div></div>`; }).join('')}</div>
   <div class="panel glass"><div class="panel-h"><h2>Tus primeros 90 días</h2><span class="small muted">Para quien empieza desde cero: A0 completo (días 1–24) y A1 (días 25–90). El programa completo hasta C1 Pro dura alrededor de 2 años a 75 min/día; es una estimación, no una promesa.</span></div>
-    <div class="days90">${EM.path90.map(([dd, t, u, tag]) => { const done = PATH().l[dd]?.passed; const built = !!EM.lessons[dd]; return `<a class="d90 ${done ? 'done' : ''} ${dd === cur ? 'cur' : ''} ${dd > cur ? 'lock' : ''} ${tag ? 'tag-' + tag : ''}" href="#/hoy/${dd}"><b>${dd}</b><span>${esc(t)}</span><small>${u}${built ? '' : dd > cur ? '' : ' · en preparación'}</small></a>`; }).join('')}</div></div>`;
+    <div class="days90">${EM.path90.map(([dd, t, u, tag]) => { const done = PATH().l[dd]?.passed; const built = !!EM.lessons[dd]; return `<a class="d90 ${done ? 'done' : ''} ${dd === cur ? 'cur' : ''} ${tag ? 'tag-' + tag : ''}" href="#/hoy/${dd}"><b>${dd}</b><span>${esc(t)}</span><small>${u}${built ? ' · clase inmersiva' : ' · clase guiada'}</small></a>`; }).join('')}</div></div>`;
 };
 
+
+
+// ───────────── CLASES GUIADAS, NIVELES, EXÁMENES Y DIPLOMA ─────────────
+const unitInfo = id => { for (const L of EM.pathLevels) { const u = L.units.find(x => x[0] === id); if (u) return { L, u }; } return null; };
+const curLevelOf = L => (EM.levels || []).find(x => x.id === (L.id === 'PRO' ? 'C1' : L.id));
+const UNITS = () => (PATH().u ||= {});
+const examState = () => (S.exams ||= {});
+// Clase guiada (versión base) para cualquier unidad o día que aún no tiene clase inmersiva propia
+function guidedHTML(key, unitId, title, tag) {
+  const ui = unitInfo(unitId); if (!ui) return '';
+  const { L, u } = ui, cl = curLevelOf(L), done = key.startsWith('d') ? pState(+key.slice(1)).passed : UNITS()[unitId]?.passed;
+  const lvlName = L.id === 'PRO' ? 'C1 Pro (inglés profesional)' : L.id;
+  const cando = u[2] || `Usar con seguridad: ${u[1]}.`;
+  const res = (cl ? cl.modules.flatMap(m => m.units) : []).filter(x => x.yt || x.bc);
+  const prompt = `Eres mi profesor de inglés, paciente y exigente. Mi nivel: ${lvlName}. Clase de hoy: "${title}" (unidad ${unitId}: ${u[1]}). Objetivo: ${cando}
+Hazlo así, paso a paso, y espera mi respuesta en cada paso:
+1) Explícame el tema en español, corto y claro, con 3 ejemplos en inglés y cómo se pronuncian.
+2) Dame 10 frases o palabras clave del tema. Pídeme que las repita en voz alta.
+3) Hazme 8 ejercicios de uno en uno. Corrige cada error y explica por qué.
+4) Hagamos un juego de rol de 5 minutos usando el tema. Habla ${['A0', 'A1'].includes(L.id) ? 'muy despacio y con frases cortas' : 'a velocidad natural'}.
+5) Termina con una prueba de 5 preguntas y dame mi nota en porcentaje y mis 3 errores principales.`;
+  return `<div class="hero glass slim"><div class="hero-txt"><p class="kicker">${key.startsWith('d') ? 'DÍA ' + key.slice(1) + ' · ' : ''}${esc(unitId)} · NIVEL ${esc(L.id)}${tag === 'T' ? ' · PRUEBA DE UNIDAD' : tag === 'R' ? ' · REPASO' : tag === 'L' ? ' · PRUEBA DE NIVEL' : ''}</p><h1>${esc(title)}</h1>
+  <p class="lead">🎯 Al terminar podrás: ${esc(cando)}</p><div class="hero-meta"><span>⏱ ~60 min</span><span>${done ? '✅ Completada' : '🔓 Abierta'}</span><span>Clase guiada</span></div>
+  <p class="small muted">Esta es la versión guiada de la clase. La versión inmersiva (videos verificados, canción y ejercicios propios) se está preparando día a día.</p></div></div>
+  ${tag === 'L' ? `<div class="card"><h3>🏁 Hoy toca la prueba de nivel</h3><p>Haz el examen final del nivel ${esc(L.id)}. Si sacas ${EM.examPass} % o más, desbloqueas tu diploma.</p><a class="cta sm" href="#/examen/${L.id}">Hacer el examen ${esc(L.id)} →</a></div>` : ''}
+  <div class="panel glass"><div class="panel-h"><p class="kicker">PASO 1 · 20 MIN</p><h2>Aprende con tu tutor de IA (voz nativa)</h2></div>
+    <p>Abre <b>ChatGPT</b> o <b>Gemini</b> en <b>modo voz</b> (hablan inglés nativo), pega estas instrucciones y sigue la clase hablando.</p>
+    <pre class="prompt" id="gp-${key}">${esc(prompt)}</pre><button class="btn primary" data-copy="#gp-${key}">📋 Copiar instrucciones</button></div>
+  ${res.length ? `<div class="panel glass"><div class="panel-h"><p class="kicker">PASO 2 · 15 MIN</p><h2>Teoría y ejercicios del nivel ${esc(cl.id)}</h2></div><p class="small muted">Elige el recurso que corresponde al tema de hoy. Son de British Council y YouTube, verificados.</p><table>${res.map(x => `<tr><td><b>${esc(x.t)}</b><br><small class="muted">${esc((x.lessons || []).join(' · '))}</small></td><td>${link(x.yt, '▶ Video')} ${link(x.bc, '📝 Ejercicios')}</td></tr>`).join('')}</table></div>` : ''}
+  <div class="panel glass"><div class="panel-h"><p class="kicker">PASO 3 · 10 MIN</p><h2>Escucha y pronunciación</h2></div><p>Practica en el <a href="#/pronuncia">laboratorio de pronunciación</a> (voz nativa americana o británica) y repasa tus <a href="#/vocabulary">tarjetas</a>. Luego graba la frase más difícil de la clase y compárala con el modelo.</p>${recorderHTML('g-' + key, title)}</div>
+  <div class="panel glass"><div class="panel-h"><p class="kicker">PASO 4 · 10 MIN</p><h2>Produce: escribe y habla</h2></div><p>Escribe 5 frases propias usando el tema de hoy. Pégalas a tu tutor de IA para que las corrija y léelas en voz alta.</p><textarea id="gw-${key}" rows="5" placeholder="1. …">${esc((S.drafts || {})['g-' + key] || '')}</textarea></div>
+  <div class="panel glass"><div class="panel-h"><p class="kicker">PASO 5 · 5 MIN</p><h2>¿Lo dominas?</h2></div>
+    <label class="row"><input type="checkbox" class="gchk"> ${esc(cando)}</label><label class="row"><input type="checkbox" class="gchk"> Hice los ejercicios con el tutor y entendí mis errores.</label><label class="row"><input type="checkbox" class="gchk"> Dije y grabé frases del tema en voz alta.</label>
+    <div class="row" style="margin-top:10px"><span>Nota de la prueba final del tutor:</span><input type="number" id="gs-${key}" min="0" max="100" style="max-width:110px" placeholder="%"> <button class="cta sm" id="gdone" data-gk="${key}" data-gu="${unitId}">Terminar clase</button></div>
+    <p class="small muted">Para aprobar necesitas marcar las 3 casillas y sacar 70 % o más. Completar no es lo mismo que dominar: si sacas menos, repite los pasos 1 y 4.</p></div>`;
+}
+function wireGuided() {
+  const b = $('#gdone'); if (!b) return;
+  const key = b.dataset.gk, unitId = b.dataset.gu, ta = $('#gw-' + key);
+  if (ta) ta.oninput = () => { (S.drafts ||= {})['g-' + key] = ta.value; save(); };
+  b.onclick = () => {
+    const sc = +$('#gs-' + key).value, checks = $$('.gchk').every(x => x.checked);
+    if (!checks) return toast('Marca las 3 casillas cuando de verdad lo hayas hecho.');
+    if (!(sc >= 0 && $('#gs-' + key).value !== '')) return toast('Escribe la nota que te dio el tutor en la prueba final.');
+    if (sc < 70) return toast(`Sacaste ${sc} %. Repite los ejercicios con el tutor y vuelve a intentarlo: necesitas 70 %.`);
+    const rec = { passed: true, score: sc, date: today(), self: true };
+    if (key.startsWith('d')) pKeep(+key.slice(1), Object.assign(pState(+key.slice(1)), rec));
+    UNITS()[unitId] = Object.assign(UNITS()[unitId] || {}, rec);
+    logSession(60, 'active', key.startsWith('d') ? `Día ${key.slice(1)} (clase guiada)` : `Unidad ${unitId}`); save(); burst(b);
+    toast('¡Clase completada!'); setTimeout(() => location.hash = key.startsWith('d') ? '#/hoy/' + (+key.slice(1) + 1) : '#/nivel/' + unitInfo(unitId).L.id, 900);
+  };
+}
+V.unidad = id => { const ui = unitInfo(id); if (!ui) return '<h1>Unidad no encontrada</h1>'; return `<p><a href="#/nivel/${ui.L.id}">← Nivel ${ui.L.id}</a></p>` + guidedHTML('u' + id, id, ui.u[1], ''); };
+V.unidad_after = () => wireGuided();
+
+V.nivel = id => {
+  const L = EM.pathLevels.find(x => x.id === id) || EM.pathLevels[0], cl = curLevelOf(L), ex = examState()[L.id];
+  const passedU = L.units.filter(u => UNITS()[u[0]]?.passed).length;
+  return `<p><a href="#/camino">← Mi camino</a></p><div class="hero glass slim" style="--c:${L.color}"><div class="hero-txt"><p class="kicker">NIVEL ${esc(L.id)}${L.id === 'C2' ? ' · EL MÁS ALTO DEL MCER' : L.id === 'PRO' ? ' · ESPECIALIZACIÓN DESDE C1' : ''}</p><h1>${esc(L.id === 'PRO' ? L.name : L.id + ' · ' + L.name)}</h1>
+   <p class="lead">${esc(L.hours)} · ${L.units.length} unidades · ${passedU} completadas</p>
+   <div class="row"><a class="cta sm" href="#/examen/${L.id}">📝 Examen final ${esc(L.id)}</a>${ex?.best >= EM.examPass ? `<a class="cta sm" href="#/diploma/${L.id}">🎓 Mi diploma ${esc(L.id)}</a>` : `<span class="small muted">Diploma: aprueba el examen con ${EM.examPass} % o más${ex ? ` (tu mejor nota: ${ex.best} %)` : ''}.</span>`}</div></div></div>
+  ${cl ? `<div class="grid g2"><div class="card"><h3>Al terminar este nivel puedes… (MCER)</h3><ul class="clean">${cl.cando.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div><div class="card"><h3>Criterios de dominio</h3><ul class="clean">${cl.mastery.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></div>` : ''}
+  <div class="panel glass"><div class="panel-h"><h2>Unidades</h2><span class="small muted">Todas están abiertas. Te recomendamos hacerlas en orden: cada una se apoya en la anterior.</span></div>
+   <div class="units">${L.units.map(u => { const p = UNITS()[u[0]]; return `<a class="unit ${p?.passed ? 'done' : ''}" href="#/unidad/${u[0]}"><span>${p?.passed ? '✓' : '○'}</span><div><b>${u[0]} · ${esc(u[1])}</b>${u[2] ? `<small>${esc(u[2])}</small>` : ''}${p?.passed ? `<small>Aprobada con ${p.score} % · ${p.date}</small>` : ''}</div></a>`; }).join('')}</div></div>
+  ${cl ? `<details class="card"><summary><b>Temario detallado y recursos del nivel ${esc(cl.id)}</b></summary>${cl.modules.map(m => `<h3>${esc(m.name)}</h3><table>${m.units.map(u => `<tr><td><b>${esc(u.t)}</b></td><td>${esc((u.lessons || []).join(' · '))}</td><td>${link(u.yt, 'Video')} ${link(u.bc, 'Ejercicios')}</td></tr>`).join('')}</table>`).join('')}</details>` : ''}`;
+};
+
+const examOrder = (key, n) => shuffleSeed([...Array(n).keys()], parseInt(fnv(key).slice(0, 5), 16) % 233280 + 1).map(x => x[0]);
+V.examen = id => {
+  const items = EM.exams[id]; if (!items) return '<h1>Examen no disponible</h1>';
+  const ex = examState()[id];
+  return `<p><a href="#/nivel/${id}">← Nivel ${id}</a></p><div class="hero glass slim"><div class="hero-txt"><p class="kicker">EXAMEN FINAL · NIVEL ${esc(id)}</p><h1>Demuestra tu nivel ${esc(id)}</h1><p class="lead">${items.length} preguntas de gramática, vocabulario, uso natural, lectura y escucha. Para aprobar y obtener tu diploma necesitas ${EM.examPass} %.${ex ? ` Tu mejor nota: <b>${ex.best} %</b> (${ex.tries} intento${ex.tries > 1 ? 's' : ''}).` : ''}</p><p class="small muted">Hazlo sin ayuda ni traductor: el diploma solo vale si el resultado es real.</p></div></div>
+  <div class="panel glass" id="examBox">${items.map(([q, opts, ans, type], i) => { const ord = examOrder(id + '#' + i, opts.length); return `<div class="q exq" data-i="${i}"><p><b>${i + 1}.</b> ${type === 'l' ? `🎧 Escucha y elige: <button class="play mini" data-say="${esc(q)}" aria-label="Escuchar">🔊</button><button class="play mini slow" data-say="${esc(q)}" data-rate="0.6" aria-label="Escuchar lento">🐢</button>` : esc(q)}</p><div class="opts">${ord.map(j => `<label><input type="radio" name="ex${i}" value="${j}"> ${esc(opts[j])}</label>`).join('')}</div><div class="small exfb"></div></div>`; }).join('')}
+  <button class="cta" id="examGo">Entregar examen</button><div id="examOut"></div></div>`;
+};
+V.examen_after = id => {
+  const b = $('#examGo'); if (!b) return;
+  b.onclick = () => {
+    const items = EM.exams[id]; let ok = 0, miss = 0;
+    items.forEach(([q, opts, ans, type], i) => { const sel = $(`input[name="ex${i}"]:checked`); if (!sel) miss++; const good = sel && +sel.value === ans; if (good) ok++; const fb = $(`.exq[data-i="${i}"] .exfb`); fb.innerHTML = good ? '<span class="fb-ok">✔ Correcto</span>' : `<span class="fb-bad">✘ Respuesta correcta: ${esc(opts[ans])}${type === 'l' ? ` — se dijo: «${esc(q)}»` : ''}</span>`; });
+    if (miss && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Entregar de todos modos'; return toast(`Te faltan ${miss} preguntas sin responder. Respóndelas o pulsa otra vez para entregar.`); }
+    const pct = Math.round(ok / items.length * 100), st = examState()[id] ||= { best: 0, tries: 0 };
+    st.tries++; st.last = pct; st.lastDate = today(); if (pct > st.best) { st.best = pct; st.date = today(); }
+    (S.assess ||= []).push({ date: today(), kind: 'Examen ' + id, score: pct }); save();
+    $('#examOut').innerHTML = `<div class="result ${pct >= EM.examPass ? 'pass' : 'fail'}"><span class="big">${pct} %</span><div>${pct >= EM.examPass ? `<b>¡Aprobado!</b> Superaste el examen final del nivel ${esc(id)}.<br><a class="cta sm" href="#/diploma/${id}">🎓 Obtener mi diploma</a>` : `<b>Aún no.</b> Necesitas ${EM.examPass} %. Revisa las respuestas en rojo, repasa las unidades del nivel y vuelve a intentarlo.`}</div></div>`;
+    if (pct >= EM.examPass) burst(b); b.disabled = true; $$('#examBox input').forEach(x => x.disabled = true);
+  };
+};
+
+const certCode = (name, doc, lvl, date, score) => { const h = fnv([name, doc, lvl, date, score].join('|')).toUpperCase(); return `EM-${lvl}-${h.slice(0, 4)}-${h.slice(4)}`; };
+V.diploma = id => {
+  const L = EM.pathLevels.find(x => x.id === id), ex = examState()[id];
+  if (!L) return '<h1>Nivel no encontrado</h1>';
+  if (!(ex?.best >= EM.examPass)) return `<p><a href="#/nivel/${id}">← Nivel ${id}</a></p><div class="hero glass slim"><div class="hero-txt"><p class="kicker">DIPLOMA ${esc(id)}</p><h1>🔒 Aún no está disponible</h1><p class="lead">El diploma se emite cuando apruebas el examen final del nivel ${esc(id)} con ${EM.examPass} % o más.${ex ? ` Tu mejor nota es ${ex.best} %.` : ''}</p><a class="cta" href="#/examen/${id}">Ir al examen ${esc(id)} →</a></div></div>`;
+  const c = S.settings.cert || {}, cl = curLevelOf(L);
+  const ready = c.name && c.doc;
+  const lvlTitle = id === 'PRO' ? 'C1 Pro · Inglés profesional' : `${id} · ${L.name}`;
+  return `<p class="noprint"><a href="#/nivel/${id}">← Nivel ${id}</a></p>
+  <div class="card noprint"><h3>Datos para tu diploma</h3><p class="small muted">Se guardan solo en este dispositivo y no se envían a ningún servidor.</p>
+   <div class="grid g2"><label>Nombre completo<input type="text" id="cName" value="${esc(c.name || '')}" autocomplete="name" placeholder="Como quieres que aparezca"></label><label>Cédula o documento de identidad<input type="text" id="cDoc" value="${esc(c.doc || '')}" placeholder="Número de documento"></label></div>
+   <div class="row" style="margin-top:10px"><button class="btn primary" id="cSave">Guardar y ver diploma</button>${ready ? '<button class="btn" id="cPrint">🖨️ Imprimir o guardar como PDF</button>' : ''}</div></div>
+  ${ready ? `<div class="diploma" style="--c:${L.color}"><div class="dip-in">
+    <div class="dip-top"><span class="logo">EM</span><div><b>English Mastery</b><small>Plataforma de autoaprendizaje · A0 → C2</small></div></div>
+    <p class="dip-k">CERTIFICADO DE NIVEL</p><h2 class="dip-lvl">${esc(lvlTitle)}</h2>
+    <p class="dip-t">Se certifica que</p><p class="dip-name">${esc(c.name)}</p><p class="dip-t">identificado(a) con documento N.º <b>${esc(c.doc)}</b>, superó el examen final del nivel <b>${esc(id === 'PRO' ? 'C1 Pro' : id)}</b> del Marco Común Europeo de Referencia (MCER) con una calificación de <b>${ex.best} %</b>, el ${esc(new Date(ex.date + 'T12:00').toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' }))}.</p>
+    ${cl ? `<div class="dip-can"><b>Lo que significa este nivel (MCER):</b><ul>${cl.cando.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+    <div class="dip-foot"><div><span class="dip-sign">English Mastery</span><small>Programa A0 → C2</small></div><div class="dip-seal">${esc(id)}</div><div><b>${certCode(c.name, c.doc, id, ex.date, ex.best)}</b><small>Código de verificación</small></div></div>
+    <p class="dip-note">Certificado interno de aprovechamiento emitido por la plataforma de autoaprendizaje English Mastery. No es un título oficial ni sustituye a los exámenes de certificación internacional (Cambridge, IELTS, TOEFL o EF SET).</p>
+  </div></div>` : ''}`;
+};
+V.diploma_after = id => {
+  const s = $('#cSave'); if (s) s.onclick = () => { const name = $('#cName').value.trim(), doc = $('#cDoc').value.trim(); if (!name || !doc) return toast('Escribe tu nombre completo y tu número de documento.'); S.settings.cert = { name, doc }; save(); route(); };
+  const p = $('#cPrint'); if (p) p.onclick = () => window.print();
+};
 
 // ───────────── LABORATORIO DE PRONUNCIACIÓN ─────────────
 const myTakes = {};
